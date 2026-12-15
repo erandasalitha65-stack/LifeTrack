@@ -29,6 +29,7 @@ class SettingsActivity : Activity() {
     private lateinit var height: EditText
     private lateinit var weight: EditText
     private lateinit var age: EditText
+    private lateinit var water: EditText
     private var male = true
     private var english = false
     private lateinit var gpsSwitch: Switch
@@ -98,6 +99,7 @@ class SettingsActivity : Activity() {
         weight = field(row, L.t("බර kg", "Weight kg"), StepStore.weightKg(this), half = true)
         prof.addView(row)
         age = field(prof, L.t("වයස", "Age"), StepStore.age(this))
+        water = field(prof, L.t("💧 දවසේ වතුර ඉලක්කය (ml)", "💧 Daily water goal (ml)"), WaterStore.goal(this))
         prof.addView(Ui.text(this, L.t("ස්ත්‍රී / පුරුෂ", "Sex"), 12f, Ui.SUB).apply { setPadding(0, dp(10), 0, dp(6)) })
         prof.addView(segmented(listOf(L.t("පිරිමි", "Male"), L.t("ගැහැණු", "Female")), if (male) 0 else 1) { male = it == 0 })
         col.addView(prof)
@@ -259,6 +261,8 @@ class SettingsActivity : Activity() {
             .putInt(StepStore.KEY_WEIGHT, w).putInt(StepStore.KEY_AGE, a)
             .putBoolean(StepStore.KEY_MALE, male).apply()
         if (weightChanged) HealthStore.setWeight(this, LocalDate.now(), w.toDouble())
+        val wml = water.text.toString().toIntOrNull()?.coerceIn(500, 6000)
+        if (wml != null && wml != WaterStore.goal(this)) WaterStore.setGoal(this, wml)
         if (english != L.en) L.set(this, english)
         Notifs.update(this)
         finish()

@@ -46,6 +46,7 @@ class MainActivity : Activity() {
     private lateinit var tileReport: TextView
     private lateinit var status: TextView
     private lateinit var foodList: LinearLayout
+    private lateinit var sleepBox: LinearLayout
 
     private var asked = false
     private var shownSteps = 0
@@ -67,6 +68,7 @@ class MainActivity : Activity() {
     }
 
     private var builtEn = false
+    private var waterUpdate: () -> Unit = {}
 
     override fun onResume() {
         super.onResume()
@@ -74,25 +76,50 @@ class MainActivity : Activity() {
         StepStore.prefs(this).registerOnSharedPreferenceChangeListener(prefListener)
         ensurePermissions()
         refresh()
-        askSleep()
+        showSleepCard()
     }
 
-    /** Once each morning: "last night 22:40 - 05:50, is that right?" */
-    private fun askSleep() {
+    /** Last night's sleep at the bottom of the home page: confirm it, fix it, or add it. */
+    private fun showSleepCard() {
+        sleepBox.removeAllViews()
         val today = LocalDate.now()
-        val n = SleepStore.get(this, today) ?: return
-        val key = "sleep_asked_$today"
-        val p = StepStore.prefs(this)
-        if (n.ok || p.getBoolean(key, false)) return
-        p.edit().putBoolean(key, true).apply()
-        android.app.AlertDialog.Builder(this)
-            .setTitle(L.t("🌙 ඊයේ රෑ නින්ද", "🌙 Last night"))
-            .setMessage(L.t("ඊයේ රෑ ", "You slept ") + "${SleepStore.timeOf(n.start)} – ${SleepStore.timeOf(n.end)}" +
-                L.t(" නිදාගත්තා", "") + "\n(" + SleepStore.duration(n.minutes) + ")\n\n" + L.t("හරිද?", "Is that right?"))
-            .setPositiveButton(L.t("✓ හරි", "✓ Yes")) { _, _ -> n.ok = true; SleepStore.save(this, n); refresh() }
-            .setNeutralButton(L.t("✏️ හදන්න", "✏️ Fix")) { _, _ -> startActivity(Intent(this, SleepActivity::class.java)) }
-            .setNegativeButton(L.t("පස්සේ", "Later"), null)
-            .show()
+        val n = SleepStore.get(this, today)
+        val card = Ui.card(this)
+        val head = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
+        head.addView(Ui.iconBox(this, R.drawable.ic_moon, Ui.VIOLET, 40, Ui.CARD2))
+        val mid = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(14), 0, 0, 0)
+            layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
+        }
+        mid.addView(label(L.t("ඊයේ රෑ නින්ද", "Last night's sleep"), 13f, sub))
+        head.addView(mid)
+        card.addView(head)
+        fun btn(text: String, filled: Boolean, click: () -> Unit) =
+            (if (filled) Ui.gradButton(this, text, click) else Ui.outlineButton(this, text, click)).apply {
+                layoutParams = LinearLayout.LayoutParams(0, dp(46), 1f).apply { marginEnd = dp(6) }
+            }
+        val row = LinearLayout(this).apply { setPadding(0, dp(14), 0, 0) }
+        val openSleep = { go(SleepActivity::class.java) }
+        if (n == null) {
+            mid.addView(label("—", 20f, fg, true))
+            mid.addView(label(L.t("තාම සටහනක් නැහැ.", "Not recorded yet."), 12f, sub))
+            row.addView(btn(L.t("+ නින්ද දාන්න", "+ Add sleep"), true, openSleep))
+        } else {
+            mid.addView(label("${SleepStore.timeOf(n.start)}  →  ${SleepStore.timeOf(n.end)}", 17f, fg, true))
+            mid.addView(label(SleepStore.duration(n.minutes) + if (n.ok) L.t("  ·  ✓ තහවුරුයි", "  ·  ✓ confirmed") else "", 12f,
+                if (n.ok) Ui.GREEN else sub))
+            if (!n.ok) {
+                card.addView(label(L.t("හරිද?", "Is that right?"), 15f, fg, true).apply { setPadding(0, dp(12), 0, 0) })
+                row.addView(btn(L.t("✓ හරි", "✓ Yes"), true) { n.ok = true; SleepStore.save(this, n); showSleepCard() })
+                row.addView(btn(L.t("✏️ හදන්න", "✏️ Fix"), false, openSleep))
+            } else {
+                row.addView(btn(L.t("නින්ද බලන්න / වෙනස් කරන්න", "See / change sleep"), false, openSleep))
+            }
+        }
+        (row.getChildAt(row.childCount - 1).layoutParams as LinearLayout.LayoutParams).marginEnd = 0
+        card.addView(row)
+        sleepBox.addView(card)
     }
 
     override fun onPause() {
@@ -225,6 +252,12 @@ class MainActivity : Activity() {
         tiles.addView(t1); tiles.addView(t2); tiles.addView(t3)
         root.addView(tiles)
 
+        // water
+        val (wCard, wUpdate) = WaterStore.card(this, { LocalDate.now() })
+        wCard.layoutParams = LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(14) }
+        root.addView(wCard)
+        waterUpdate = wUpdate
+
         // warnings (permission, battery)
         status = label("", 13f, amber).apply {
             setPadding(dp(14), dp(12), dp(14), dp(12))
@@ -246,6 +279,13 @@ class MainActivity : Activity() {
         root.addView(fh)
         foodList = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         root.addView(foodList)
+
+        // last night's sleep (bottom of the page)
+        sleepBox = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(18) }
+        }
+        root.addView(sleepBox)
 
         root.addView(label("LifeTrack · Eranda Salitha · Sri Lanka", 11f, sub).apply {
             gravity = Gravity.CENTER
@@ -290,6 +330,7 @@ class MainActivity : Activity() {
 
         val entries = FoodStore.entries(this, today)
         val ft = FoodStore.totals(entries)
+        waterUpdate()
         tileFood.text = StepStore.fmt(Math.round(ft[0]).toInt())
         val night = SleepStore.get(this, today)
         tileSleep.text = night?.let { SleepStore.short(it.minutes) } ?: "—"
@@ -318,7 +359,7 @@ class MainActivity : Activity() {
             }
             mid.addView(label(e.show(), 15f, fg, true))
             val amount = if (e.per100) "${Math.round(e.qty * 100)} ${e.unit}" else "× ${e.qty}"
-            mid.addView(label((if (e.time.isNotEmpty()) e.time + "  ·  " else "") + amount, 12f, sub))
+            mid.addView(label((if (e.time.isNotEmpty()) L.time(e.time) + "  ·  " else "") + amount, 12f, sub))
             row.addView(mid)
             val right = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.END }
             right.addView(label("${Math.round(e.kcal * e.qty)}", 15f, fg, true).apply { gravity = Gravity.END })

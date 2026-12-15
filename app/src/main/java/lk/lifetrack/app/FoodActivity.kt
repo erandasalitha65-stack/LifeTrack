@@ -195,6 +195,11 @@ class FoodActivity : Activity() {
         })
         root.addView(totals)
 
+        val (wCard, wUpdate) = WaterStore.card(this, { day })
+        wCard.layoutParams = LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(12) }
+        root.addView(wCard)
+        waterUpdate = wUpdate
+
         root.addView(bigButton(t("+  කෑමක් එකතු කරන්න", "+  Add food"), true) { pickFood() })
         root.addView(bigButton(t("🏷  පැකට් එකක් (ලේබලයේ ඡායාරූපයෙන්)", "🏷  Add a packet (photo of label)"), false) { startLabelPhoto("") })
 
@@ -225,8 +230,11 @@ class FoodActivity : Activity() {
     private fun amountText(e: FoodStore.Entry): String =
         if (e.per100) "${num(r1(e.qty * 100))} ${e.unit}" else "× ${num(e.qty)}"
 
+    private var waterUpdate: () -> Unit = {}
+
     private fun refresh() {
         val today = LocalDate.now()
+        waterUpdate()
         dateText.text = when (day) {
             today -> t("අද", "Today")
             today.minusDays(1) -> t("ඊයේ", "Yesterday")
@@ -255,7 +263,7 @@ class FoodActivity : Activity() {
             }
             left.addView(label(e.show(), 15f, fg))
             left.addView(label(
-                (if (e.time.isNotEmpty()) "🕐 ${e.time}   ·   " else "") + amountText(e) +
+                (if (e.time.isNotEmpty()) "🕐 ${L.time(e.time)}   ·   " else "") + amountText(e) +
                     "   ·   ${t("ප්‍රෝටීන්", "Protein")} ${Math.round(e.protein * e.qty)}g" +
                     "   ·   ${t("සීනි", "Sugar")} ${Math.round(e.sugar * e.qty)}g",
                 12f, sub

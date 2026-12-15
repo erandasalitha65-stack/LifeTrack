@@ -17,6 +17,24 @@ object L {
         en = english
     }
 
+    /** 12-hour time: "පෙ.ව. 6:40" / "ප.ව. 3:58", or "6:40 AM" in English. */
+    fun time(h24: Int, m: Int): String {
+        val h = if (h24 % 12 == 0) 12 else h24 % 12
+        val mm = m.toString().padStart(2, '0')
+        return if (en) "$h:$mm " + (if (h24 < 12) "AM" else "PM")
+        else (if (h24 < 12) "පෙ.ව. " else "ප.ව. ") + "$h:$mm"
+    }
+
+    fun time(t: java.time.LocalTime): String = time(t.hour, t.minute)
+
+    /** Stored times are "HH:mm"; show them as 12-hour. Anything else is shown as it is. */
+    fun time(s: String): String {
+        val p = s.trim().split(":")
+        val h = p.getOrNull(0)?.toIntOrNull()
+        val m = p.getOrNull(1)?.take(2)?.toIntOrNull()
+        return if (h != null && m != null && h in 0..23 && m in 0..59) time(h, m) else s
+    }
+
     /** Pick the text for the current language. */
     fun t(si: String, en: String): String = if (this.en) en else si
 

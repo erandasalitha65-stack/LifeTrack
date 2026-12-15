@@ -382,6 +382,24 @@ class InsightsActivity : Activity() {
         )
         content.addView(wc)
 
+        // water
+        val wg = WaterStore.goal(this)
+        val wat = ds.map { d -> WaterStore.total(this, d).let { if (it > 0) it / 1000f else null } }
+        val wtc = cardBox(L.t("💧 බීපු වතුර (ලීටර්)", "💧 Water drunk (litres)"))
+        wtc.addView(label(L.t("ඉරි ඉර = දවසේ ඉලක්කය ${WaterStore.fmtL(wg)}", "Dashed line = daily goal ${WaterStore.fmtL(wg)}"), 12f, sub))
+        chart(wtc, 160).set(
+            listOf(CurveChartView.Series(wat, Ui.BLUE2, Ui.BLUE)),
+            labels, goalLine = wg / 1000f,
+            tooltip = WaterStore.fmtL(WaterStore.total(this, today))
+        )
+        val wDays = ds.filter { it != today && WaterStore.total(this, it) > 0 }
+        if (wDays.isNotEmpty()) {
+            val avg = wDays.sumOf { WaterStore.total(this, it) } / wDays.size
+            row(wtc, L.t("දවසේ සාමාන්‍යය", "Average a day"), WaterStore.fmtL(avg), if (avg >= wg) green else orange)
+            row(wtc, L.t("ඉලක්කයට ආපු දවස්", "Days goal reached"), "${wDays.count { WaterStore.total(this, it) >= wg }} / ${wDays.size}")
+        }
+        content.addView(wtc)
+
         // GPS walks
         val walks = ds.reversed().flatMap { d -> WalkStore.walks(this, d).reversed().map { d to it } }
         val gc = cardBox(L.t("🗺 GPS ඇවිදීම්", "🗺 GPS walks"))
@@ -391,7 +409,7 @@ class InsightsActivity : Activity() {
                 else L.t("GPS ඇවිදීම් නවත්තලා තියෙන්නේ. ⚙ සැකසුම් වල ඔන් කරන්න.", "GPS walks are off. Turn them on in ⚙ Settings."),
                 13f, sub))
         }
-        val tf = DateTimeFormatter.ofPattern("MMM d  HH:mm", Locale.US)
+        val tf = DateTimeFormatter.ofPattern("MMM d", Locale.US)
         for ((d, wl) in walks.take(15)) {
             val rw = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
@@ -413,7 +431,7 @@ class InsightsActivity : Activity() {
                 setPadding(dp(12), 0, 0, 0)
                 layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
                 addView(label(String.format(Locale.US, "%.2f km", wl.meters / 1000.0), 17f, fg, true))
-                addView(label(java.time.Instant.ofEpochMilli(wl.start).atZone(java.time.ZoneId.systemDefault()).format(tf), 12f, sub))
+                addView(label(java.time.Instant.ofEpochMilli(wl.start).atZone(java.time.ZoneId.systemDefault()).let { it.format(tf) + "  " + L.time(it.toLocalTime()) }, 12f, sub))
                 addView(label(L.t("විනාඩි ${wl.minutes}  ·  පියවර ${f(wl.steps)}", "${wl.minutes} min  ·  ${f(wl.steps)} steps") +
                     String.format(Locale.US, "  ·  %.1f km/h", wl.kmh), 12f, sub))
             })

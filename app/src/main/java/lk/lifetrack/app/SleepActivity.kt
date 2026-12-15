@@ -234,7 +234,7 @@ class SleepActivity : Activity() {
                     SleepStore.save(this, SleepStore.Night(wake, s, e, n?.src ?: "manual", true))
                     refresh()
                 }
-            }, e0.hour, e0.minute, true).apply { setTitle(t("☀️ නැගිට්ට වෙලාව", "☀️ Woke up at")) }.show()
-        }, s0.hour, s0.minute, true).apply { setTitle(t("😴 නිදාගත්ත වෙලාව", "😴 Went to sleep at")) }.show()
+            }, e0.hour, e0.minute, false).apply { setTitle(t("☀️ නැගිට්ට වෙලාව", "☀️ Woke up at")) }.show()
+        }, s0.hour, s0.minute, false).apply { setTitle(t("😴 නිදාගත්ත වෙලාව", "😴 Went to sleep at")) }.show()
     }
 }

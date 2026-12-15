@@ -30,7 +30,7 @@ object SleepStore {
     private val zone: ZoneId get() = ZoneId.systemDefault()
 
     fun dateOf(ms: Long): LocalDate = Instant.ofEpochMilli(ms).atZone(zone).toLocalDate()
-    fun timeOf(ms: Long): String = Instant.ofEpochMilli(ms).atZone(zone).toLocalTime().withSecond(0).withNano(0).toString()
+    fun timeOf(ms: Long): String = L.time(Instant.ofEpochMilli(ms).atZone(zone).toLocalTime())
     fun millis(d: LocalDate, t: LocalTime): Long = d.atTime(t).atZone(zone).toInstant().toEpochMilli()
 
     fun duration(min: Int): String =

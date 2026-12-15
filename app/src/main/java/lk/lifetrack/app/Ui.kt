@@ -31,6 +31,8 @@ object Ui {
     val ORANGE = Color.parseColor("#FFB74D")
     val VIOLET = Color.parseColor("#B79CF2")
     val RED = Color.parseColor("#EF5350")
+    val BLUE = Color.parseColor("#5AC8FA")
+    val BLUE2 = Color.parseColor("#3D7BF0")
 
     fun dp(c: Context, v: Int) = (v * c.resources.displayMetrics.density).toInt()
 
