@@ -13,6 +13,7 @@ import android.text.InputType
 import android.view.Gravity
 import android.view.View
 import android.widget.EditText
+import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.ProgressBar
 import android.widget.ScrollView
@@ -24,14 +25,14 @@ import java.util.Locale
 /** Analysis: energy balance, sugar meter, weekly / monthly summary, weight & BMI. */
 class InsightsActivity : Activity() {
 
-    private val bg = Color.parseColor("#101418")
-    private val card = Color.parseColor("#1B2128")
-    private val fg = Color.parseColor("#ECEFF1")
-    private val sub = Color.parseColor("#90A4AE")
-    private val accent = Color.parseColor("#4FC3F7")
-    private val green = Color.parseColor("#66BB6A")
-    private val orange = Color.parseColor("#FFB74D")
-    private val red = Color.parseColor("#EF5350")
+    private val bg = Ui.BG
+    private val card = Ui.CARD
+    private val fg = Ui.FG
+    private val sub = Ui.SUB
+    private val accent = Ui.PEACH
+    private val green = Ui.GREEN
+    private val orange = Ui.ORANGE
+    private val red = Ui.RED
 
     private val sugarLimit = 50.0   // grams per day
 
@@ -45,15 +46,15 @@ class InsightsActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         L.load(this)
-        window.statusBarColor = bg
-        window.navigationBarColor = bg
+        builtEn = L.en
+        Ui.window(this)
 
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(16), dp(16), dp(16), dp(24))
         }
         val header = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-        header.addView(label("‹", 30f, fg).apply { setPadding(dp(4), 0, dp(14), 0); setOnClickListener { finish() } })
+        header.addView(Ui.back(this))
         header.addView(label(L.t("විශ්ලේෂණ", "Analysis"), 22f, fg, true))
         root.addView(header)
 
@@ -64,15 +65,18 @@ class InsightsActivity : Activity() {
             gravity = Gravity.CENTER
             layoutParams = LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(16) }
         })
-        root.addView(label("Eranda Salitha · Sri Lanka", 12f, Color.parseColor("#546E7A")).apply {
+        root.addView(label("Eranda Salitha · Sri Lanka", 12f, Ui.SUB).apply {
             gravity = Gravity.CENTER
             layoutParams = LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(10) }
         })
-        setContentView(ScrollView(this).apply { setBackgroundColor(bg); isFillViewport = true; addView(root) })
+        setContentView(Ui.page(this, ScrollView(this).apply { addView(root) }, Ui.Tab.ANALYSIS))
     }
+
+    private var builtEn = false
 
     override fun onResume() {
         super.onResume()
+        if (builtEn != L.en) { recreate(); return }
         refresh()
     }
 
@@ -99,7 +103,7 @@ class InsightsActivity : Activity() {
     }
 
     private fun bar(box: LinearLayout, frac: Double, color: Int) {
-        val track = GradientDrawable().apply { setColor(Color.parseColor("#22303A")); cornerRadius = dp(6).toFloat() }
+        val track = GradientDrawable().apply { setColor(Ui.CARD2); cornerRadius = dp(6).toFloat() }
         val fill = ClipDrawable(
             GradientDrawable().apply { setColor(color); cornerRadius = dp(6).toFloat() },
             Gravity.START, ClipDrawable.HORIZONTAL
@@ -115,10 +119,10 @@ class InsightsActivity : Activity() {
         box.addView(pb)
     }
 
-    private fun tab(text: String, selected: Boolean, onClick: () -> Unit) = label(text, 15f, if (selected) Color.parseColor("#0B1A22") else fg, true).apply {
+    private fun tab(text: String, selected: Boolean, onClick: () -> Unit) = label(text, 15f, if (selected) Color.WHITE else fg, true).apply {
         gravity = Gravity.CENTER
         setPadding(0, dp(10), 0, dp(10))
-        background = GradientDrawable().apply { setColor(if (selected) accent else card); cornerRadius = dp(14).toFloat() }
+        background = if (selected) Ui.gradient(this@InsightsActivity, 14) else GradientDrawable().apply { setColor(card); cornerRadius = dp(14).toFloat() }
         layoutParams = LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = dp(4); marginEnd = dp(4) }
         setOnClickListener { onClick() }
     }
@@ -177,6 +181,7 @@ class InsightsActivity : Activity() {
         tabs.addView(tab(L.t("පසුගිය දවස් 7", "Last 7 days"), days == 7) { days = 7; refresh() })
         tabs.addView(tab(L.t("පසුගිය දවස් 30", "Last 30 days"), days == 30) { days = 30; refresh() })
         content.addView(tabs)
+        charts(today)
 
         val goal = StepStore.goal(this)
         var stepSum = 0; var goalDays = 0; var bestSteps = 0; var bestDay: LocalDate? = null
@@ -209,6 +214,12 @@ class InsightsActivity : Activity() {
             row(s, L.t("🏆 හොඳම දවස", "🏆 Best day"), "${bestDay.format(DateTimeFormatter.ofPattern("MMM d", Locale.US))} · ${f(bestSteps)}", green)
         }
         row(s, L.t("📏 මුළු දුර", "📏 Total distance"), String.format(Locale.US, "%.1f km", StepStore.km(this, stepSum)))
+        val nights = SleepStore.nights(this, days)
+        if (nights.isNotEmpty()) {
+            val avgSleep = nights.sumOf { it.minutes } / nights.size
+            row(s, L.t("🌙 සාමාන්‍ය නින්ද", "🌙 Average sleep"), SleepStore.duration(avgSleep), if (avgSleep >= 7 * 60) green else orange)
+            row(s, L.t("🌙 පැය 7ට අඩු රෑ", "🌙 Nights under 7 h"), "${nights.count { it.minutes < 7 * 60 }} / ${nights.size}")
+        }
         if (foodDays > 0) {
             row(s, L.t("🍛 දවසේ සාමාන්‍ය කැලරි", "🍛 Average calories a day"), "${f(r(kcalSum / foodDays))} kcal", orange)
             val avgBal = balSum / foodDays
@@ -268,17 +279,22 @@ class InsightsActivity : Activity() {
                 row(w, L.t("දවස් $days තුළ වෙනස", "Change in $days days"), String.format(Locale.US, "%+.1f kg", ch))
             }
             val shown = all.takeLast(30)
-            val chart = LineChartView(this).apply { layoutParams = LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) } }
-            chart.set(
-                shown.map { it.second }.toDoubleArray(),
-                shown.map { it.first.format(DateTimeFormatter.ofPattern("M/d", Locale.US)) }.toTypedArray()
-            )
-            if (shown.size >= 2) w.addView(chart)
+            if (shown.size >= 2) {
+                val chart = CurveChartView(this).apply { heightDp = 170; layoutParams = LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) } }
+                chart.set(
+                    listOf(CurveChartView.Series(shown.map { it.second.toFloat() }, Ui.VIOLET, Ui.PEACH)),
+                    shown.map { it.first.format(DateTimeFormatter.ofPattern("M/d", Locale.US)) },
+                    low = (18.5 * m * m).toFloat(), high = (24.9 * m * m).toFloat(),
+                    tooltip = String.format(Locale.US, "%.1f kg", lastKg)
+                )
+                w.addView(chart)
+                w.addView(label(L.t("කොළ තීරුව = ඔයාගේ උසට සාමාන්‍ය බර", "Green band = normal weight for your height"), 11f, sub))
+            }
         }
-        w.addView(label(L.t("+  අද බර දාන්න", "+  Add today's weight"), 16f, Color.parseColor("#0B1A22"), true).apply {
+        w.addView(label(L.t("+  අද බර දාන්න", "+  Add today's weight"), 16f, Color.WHITE, true).apply {
             gravity = Gravity.CENTER
             setPadding(0, dp(12), 0, dp(12))
-            background = GradientDrawable().apply { setColor(accent); cornerRadius = dp(14).toFloat() }
+            background = Ui.gradient(this@InsightsActivity, 14)
             layoutParams = LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(10) }
             setOnClickListener { addWeight() }
         })
@@ -289,6 +305,122 @@ class InsightsActivity : Activity() {
             })
         }
         content.addView(w)
+    }
+
+    // ---------- animated charts ----------
+
+    private fun dayLabel(d: LocalDate): String =
+        if (days <= 7) d.format(DateTimeFormatter.ofPattern("EEE", Locale.US)) else d.format(DateTimeFormatter.ofPattern("M/d", Locale.US))
+
+    private fun legend(box: LinearLayout, vararg items: Pair<String, Int>) {
+        val rw = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, dp(2), 0, dp(4)) }
+        for ((name, color) in items) {
+            rw.addView(View(this).apply {
+                background = GradientDrawable().apply { setColor(color); cornerRadius = dp(4).toFloat() }
+                layoutParams = LinearLayout.LayoutParams(dp(14), dp(4)).apply { gravity = Gravity.CENTER_VERTICAL; marginEnd = dp(6) }
+            })
+            rw.addView(label(name, 12f, sub).apply { setPadding(0, 0, dp(14), 0) })
+        }
+        box.addView(rw)
+    }
+
+    private fun chart(box: LinearLayout, h: Int = 180): CurveChartView =
+        CurveChartView(this).apply {
+            heightDp = h
+            layoutParams = LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(6) }
+            box.addView(this)
+        }
+
+    private fun charts(today: LocalDate) {
+        val ds = (days - 1 downTo 0).map { today.minusDays(it.toLong()) }
+        val labels = ds.map { dayLabel(it) }
+        val goal = StepStore.goal(this)
+
+        // steps
+        val st = ds.map { StepStore.steps(this, it) }
+        val sc = cardBox(L.t("👣 පියවර", "👣 Steps"))
+        sc.addView(label(L.t("ඉරි ඉර = දවසේ ඉලක්කය ${f(goal)}", "Dashed line = daily goal ${f(goal)}"), 12f, sub))
+        chart(sc).set(
+            listOf(CurveChartView.Series(st.map { it.toFloat() }, Ui.PURPLE, Ui.PEACH)),
+            labels, goalLine = goal.toFloat(), tooltip = f(st.last())
+        )
+        if (days == 30) {
+            // the old 30-day list, newest first
+            ds.reversed().forEach { d ->
+                val n = StepStore.steps(this, d)
+                row(sc, d.format(DateTimeFormatter.ofPattern("EEE, MMM d", Locale.US)),
+                    "${f(n)}  ·  " + String.format(Locale.US, "%.1f km", StepStore.km(this, n)),
+                    if (n >= goal) green else fg)
+            }
+        }
+        content.addView(sc)
+
+        // calories eaten / used / target
+        val eaten = ds.map { d -> FoodStore.entries(this, d).let { e -> if (e.isEmpty()) null else FoodStore.totals(e)[0].toFloat() } }
+        val used = ds.map { d -> StepStore.burned(this, StepStore.steps(this, d)).toFloat() }
+        val target = (StepStore.bmr(this) * 1.2 + StepStore.kcal(this, goal)).toFloat()
+        val cc = cardBox(L.t("🔥 කැලරි", "🔥 Calories"))
+        legend(cc, L.t("කාපු", "Eaten") to Ui.PEACH, L.t("වියදම් වුණු", "Used") to Ui.VIOLET)
+        chart(cc, 200).set(
+            listOf(
+                CurveChartView.Series(used.map { it }, Ui.VIOLET, Ui.VIOLET, main = false),
+                CurveChartView.Series(eaten, Ui.ORANGE, Ui.PEACH)
+            ),
+            labels, goalLine = target,
+            tooltip = eaten.lastOrNull()?.let { "${f(r(it.toDouble()))} kcal" }
+        )
+        cc.addView(label(L.t("ඉරි ඉර = ඉලක්කයට ඇවිද්දොත් වියදම් වෙන කැලරි ${f(r(target.toDouble()))}",
+            "Dashed line = calories used on a goal day ${f(r(target.toDouble()))}"), 11f, sub))
+        content.addView(cc)
+
+        // walking kcal
+        val wk = ds.map { StepStore.kcal(this, StepStore.steps(this, it)).toFloat() }
+        val wc = cardBox(L.t("🚶 ඇවිදීමෙන් දහනය වුණු කැලරි", "🚶 Calories burned walking"))
+        chart(wc, 150).set(
+            listOf(CurveChartView.Series(wk, Ui.GREEN, Color.parseColor("#4FC3A1"))),
+            labels, tooltip = "${r(wk.last().toDouble())} kcal"
+        )
+        content.addView(wc)
+
+        // GPS walks
+        val walks = ds.reversed().flatMap { d -> WalkStore.walks(this, d).reversed().map { d to it } }
+        val gc = cardBox(L.t("🗺 GPS ඇවිදීම්", "🗺 GPS walks"))
+        if (walks.isEmpty()) {
+            gc.addView(label(
+                if (WalkStore.gpsEnabled(this)) L.t("විනාඩි 3කට වඩා දිගටම ඇවිද්දම මෙතන පෙන්නනවා.", "Walks longer than 3 minutes show here.")
+                else L.t("GPS ඇවිදීම් නවත්තලා තියෙන්නේ. ⚙ සැකසුම් වල ඔන් කරන්න.", "GPS walks are off. Turn them on in ⚙ Settings."),
+                13f, sub))
+        }
+        val tf = DateTimeFormatter.ofPattern("MMM d  HH:mm", Locale.US)
+        for ((d, wl) in walks.take(15)) {
+            val rw = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+                setPadding(0, dp(8), 0, dp(8))
+                setOnLongClickListener {
+                    AlertDialog.Builder(this@InsightsActivity)
+                        .setMessage(L.t("මේ ඇවිදීම මකන්නද?", "Delete this walk?"))
+                        .setPositiveButton(L.t("මකන්න", "Delete")) { _, _ -> WalkStore.delete(this@InsightsActivity, d, wl.start); refresh() }
+                        .setNegativeButton(L.t("එපා", "No"), null).show()
+                    true
+                }
+            }
+            rw.addView(FrameLayout(this).apply {
+                background = GradientDrawable().apply { setColor(Ui.CARD2); cornerRadius = dp(14).toFloat() }
+                addView(RouteView(this@InsightsActivity).apply { sizeDp = 60; set(wl.route) })
+            })
+            rw.addView(LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(dp(12), 0, 0, 0)
+                layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
+                addView(label(String.format(Locale.US, "%.2f km", wl.meters / 1000.0), 17f, fg, true))
+                addView(label(java.time.Instant.ofEpochMilli(wl.start).atZone(java.time.ZoneId.systemDefault()).format(tf), 12f, sub))
+                addView(label(L.t("විනාඩි ${wl.minutes}  ·  පියවර ${f(wl.steps)}", "${wl.minutes} min  ·  ${f(wl.steps)} steps") +
+                    String.format(Locale.US, "  ·  %.1f km/h", wl.kmh), 12f, sub))
+            })
+            gc.addView(rw)
+        }
+        if (walks.isNotEmpty()) gc.addView(label(L.t("මකන්න ඇවිදීම ඔබාගෙන ඉන්න.", "Long-press a walk to delete it."), 11f, sub))
+        content.addView(gc)
     }
 
     private fun addWeight() {

@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- LifeTrack dark slate theme: pages and every pop-up box -->
+    <style name="LifeTrack" parent="@android:style/Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/lt_bg</item>
+        <item name="android:colorBackground">@color/lt_bg</item>
+        <item name="android:colorAccent">@color/lt_peach</item>
+        <item name="android:colorPrimary">@color/lt_bg</item>
+        <item name="android:colorPrimaryDark">@color/lt_bg</item>
+        <item name="android:colorControlActivated">@color/lt_peach</item>
+        <item name="android:textColorPrimary">@color/lt_fg</item>
+        <item name="android:textColorSecondary">@color/lt_sub</item>
+        <item name="android:alertDialogTheme">@style/LifeTrack.Dialog</item>
+        <item name="android:datePickerDialogTheme">@style/LifeTrack.Dialog</item>
+        <item name="android:timePickerDialogTheme">@style/LifeTrack.Dialog</item>
+    </style>
+
+    <style name="LifeTrack.Dialog" parent="@android:style/Theme.Material.Dialog.Alert">
+        <item name="android:windowBackground">@drawable/dialog_bg</item>
+        <item name="android:colorBackground">@color/lt_card</item>
+        <item name="android:colorAccent">@color/lt_peach</item>
+        <item name="android:colorControlActivated">@color/lt_peach</item>
+        <item name="android:textColorPrimary">@color/lt_fg</item>
+        <item name="android:textColorSecondary">@color/lt_sub</item>
+        <item name="android:textColorAlertDialogListItem">@color/lt_fg</item>
+        <item name="android:buttonBarButtonStyle">@style/LifeTrack.DialogButton</item>
+    </style>
+
+    <style name="LifeTrack.DialogButton" parent="@android:style/Widget.Material.Button.Borderless.Colored">
+        <item name="android:textColor">@color/lt_peach</item>
+        <item name="android:textStyle">bold</item>
+    </style>
+
+    <color name="lt_bg">#1F2330</color>
+    <color name="lt_card">#272C3A</color>
+    <color name="lt_fg">#ECECF2</color>
+    <color name="lt_sub">#9096A6</color>
+    <color name="lt_peach">#F0907A</color>
+</resources>

@@ -10,7 +10,8 @@ object ReportStore {
     class Test(
         var id: Long, var name: String, var unit: String,
         var low: Double, var high: Double,   // NaN = no limit
-        var group: String
+        var group: String,
+        var normal: String = ""              // for word results: the normal answer, e.g. "Negative", "Nil"
     )
 
     class Report(var id: Long, var date: String, val values: MutableMap<Long, String>)
@@ -26,22 +27,43 @@ object ReportStore {
         "වකුගඩු (Kidney)",
         "තයිරොයිඩ් (Thyroid)",
         "හදවත (Heart)",
+        "විටමින් සහ ඛනිජ (Vitamins & minerals)",
+        "ප්‍රදාහය (Inflammation)",
+        "ආසාදන (Infections)",
+        "මුත්‍රා (Urine - UFR)",
         "වෙනත්"
     )
 
-    /** Reads "<0.03", ">90", "214.7" etc. as a number. */
-    fun number(s: String): Double? =
-        s.replace("<", "").replace(">", "").replace(",", "").trim().toDoubleOrNull()
+    private const val KEY_TESTS_V = "tests_v"
+
+    private val NEGATIVE = listOf("non reactive", "non-reactive", "nonreactive", "negative", "not detected", "nil", "absent", "normal", "neg")
+    private val POSITIVE = listOf("positive", "reactive", "detected", "present", "trace", "+", "pos")
+
+    /** Reads "<0.03", ">90", "214.7", "2-4" (upper value) etc. as a number. */
+    fun number(s: String): Double? {
+        val c = s.replace("<", "").replace(">", "").replace(",", "").trim()
+        c.toDoubleOrNull()?.let { return it }
+        Regex("^(\\d+(?:\\.\\d+)?)\\s*-\\s*(\\d+(?:\\.\\d+)?)$").find(c)?.let { return it.groupValues[2].toDoubleOrNull() }
+        return null
+    }
 
     /** -1 = low, 0 = normal, 1 = high, null = cannot tell */
     fun status(t: Test, value: String): Int? {
-        val v = number(value) ?: return null
+        val v = number(value)
+        if (v == null) {
+            if (t.normal.isEmpty()) return null
+            val l = value.lowercase().trim()
+            if (NEGATIVE.any { l.contains(it) }) return 0
+            if (POSITIVE.any { l.contains(it) }) return 1
+            return null
+        }
         if (!t.low.isNaN() && v < t.low) return -1
         if (!t.high.isNaN() && v > t.high) return 1
         return 0
     }
 
     fun rangeText(t: Test): String = when {
+        t.normal.isNotEmpty() -> t.normal
         !t.low.isNaN() && !t.high.isNaN() -> "${n(t.low)} - ${n(t.high)}"
         !t.low.isNaN() -> "≥ ${n(t.low)}"
         !t.high.isNaN() -> "≤ ${n(t.high)}"
@@ -54,8 +76,11 @@ object ReportStore {
 
     fun tests(c: Context): MutableList<Test> {
         val js = StepStore.prefs(c).getString(KEY_TESTS, null)
+        val p = StepStore.prefs(c)
         if (js == null) {
-            val d = defaults(); saveTests(c, d); return d
+            val d = defaults(); saveTests(c, d)
+            p.edit().putInt(KEY_TESTS_V, 2).apply()
+            return d
         }
         val arr = JSONArray(js)
         val out = mutableListOf<Test>()
@@ -65,8 +90,17 @@ object ReportStore {
                 o.getLong("id"), o.getString("n"), o.optString("u", ""),
                 if (o.isNull("lo")) Double.NaN else o.getDouble("lo"),
                 if (o.isNull("hi")) Double.NaN else o.getDouble("hi"),
-                o.optString("g", GROUPS.last())
+                o.optString("g", GROUPS.last()),
+                o.optString("nm", "")
             )
+        }
+        // version 2: more tests (HbA1c, urea, vitamins, dengue ...). Add the ones not in the list yet.
+        if (p.getInt(KEY_TESTS_V, 1) < 2) {
+            val have = out.map { it.name.lowercase() }.toSet()
+            var id = (out.maxOfOrNull { it.id } ?: 0L) + 1L
+            for (t in defaults()) if (t.name.lowercase() !in have) { t.id = id++; out += t }
+            saveTests(c, out)
+            p.edit().putInt(KEY_TESTS_V, 2).apply()
         }
         return out
     }
@@ -77,6 +111,7 @@ object ReportStore {
             val o = JSONObject().put("id", t.id).put("n", t.name).put("u", t.unit).put("g", t.group)
             o.put("lo", if (t.low.isNaN()) JSONObject.NULL else t.low)
             o.put("hi", if (t.high.isNaN()) JSONObject.NULL else t.high)
+            if (t.normal.isNotEmpty()) o.put("nm", t.normal)
             arr.put(o)
         }
         StepStore.prefs(c).edit().putString(KEY_TESTS, arr.toString()).apply()
@@ -150,7 +185,39 @@ object ReportStore {
             Test(0, "Creatinine", "mg/dl", 0.61, 1.3, g[4]),
             Test(0, "eGFR", "ml/min/1.73m2", 90.0, NA, g[4]),
             Test(0, "TSH", "µIU/mL", 0.38, 4.31, g[5]),
-            Test(0, "Troponin I", "ng/mL", NA, 0.05, g[6])
+            Test(0, "Troponin I", "ng/mL", NA, 0.05, g[6]),
+
+            // ----- added in version 2 (typical adult ranges; labs differ, edit in the app) -----
+            Test(0, "HbA1c", "%", NA, 5.6, g[1]),
+            Test(0, "Post Prandial Blood Sugar (PPBS)", "mg/dL", NA, 140.0, g[1]),
+            Test(0, "Random Blood Sugar (RBS)", "mg/dL", NA, 140.0, g[1]),
+            Test(0, "Blood Urea", "mg/dL", 15.0, 40.0, g[4]),
+            Test(0, "Uric Acid", "mg/dL", 3.4, 7.0, g[4]),
+            Test(0, "Sodium", "mmol/L", 135.0, 145.0, g[4]),
+            Test(0, "Potassium", "mmol/L", 3.5, 5.1, g[4]),
+            Test(0, "GGT", "U/L", NA, 60.0, g[3]),
+            Test(0, "ALP (Alkaline Phosphatase)", "U/L", 40.0, 130.0, g[3]),
+            Test(0, "Total Bilirubin", "mg/dL", 0.2, 1.2, g[3]),
+            Test(0, "Direct Bilirubin", "mg/dL", NA, 0.3, g[3]),
+            Test(0, "Albumin", "g/dL", 3.5, 5.0, g[3]),
+            Test(0, "Total Protein", "g/dL", 6.0, 8.3, g[3]),
+            Test(0, "Free T4 (FT4)", "ng/dL", 0.8, 1.8, g[5]),
+            Test(0, "Free T3 (FT3)", "pg/mL", 2.3, 4.2, g[5]),
+            Test(0, "Vitamin D (25-OH)", "ng/mL", 30.0, 100.0, g[7]),
+            Test(0, "Vitamin B12", "pg/mL", 200.0, 900.0, g[7]),
+            Test(0, "Ferritin", "ng/mL", 30.0, 400.0, g[7]),
+            Test(0, "Serum Iron", "µg/dL", 60.0, 170.0, g[7]),
+            Test(0, "Calcium", "mg/dL", 8.5, 10.5, g[7]),
+            Test(0, "CRP", "mg/L", NA, 5.0, g[8]),
+            Test(0, "ESR", "mm/hr", 0.0, 15.0, g[8]),
+            Test(0, "Dengue NS1 Antigen", "", NA, NA, g[9], "Negative"),
+            Test(0, "Dengue IgM", "", NA, NA, g[9], "Negative"),
+            Test(0, "Dengue IgG", "", NA, NA, g[9], "Negative"),
+            Test(0, "Urine Protein (Albumin)", "", NA, NA, g[10], "Nil"),
+            Test(0, "Urine Sugar", "", NA, NA, g[10], "Nil"),
+            Test(0, "Urine Pus Cells", "/HPF", 0.0, 5.0, g[10]),
+            Test(0, "Urine Red Cells", "/HPF", 0.0, 2.0, g[10]),
+            Test(0, "PSA", "ng/mL", NA, 4.0, g[11])
         )
         list.forEachIndexed { i, t -> t.id = (i + 1).toLong() }
         return list.toMutableList()

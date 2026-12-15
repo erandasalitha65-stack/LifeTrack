@@ -54,4 +54,6 @@ dependencies {
     implementation("com.google.android.gms:play-services-mlkit-text-recognition:19.0.1")
     // FileProvider for the camera photo
     implementation("androidx.core:core:1.13.1")
+    // Sleep API (guesses sleep from phone sensors)
+    implementation("com.google.android.gms:play-services-location:21.3.0")
 }

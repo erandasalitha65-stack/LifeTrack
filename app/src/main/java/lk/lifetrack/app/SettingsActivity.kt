@@ -1,0 +1,266 @@
+package lk.lifetrack.app
+
+import android.Manifest
+import android.app.Activity
+import android.app.AlertDialog
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.graphics.Color
+import android.net.Uri
+import android.os.Bundle
+import android.provider.Settings
+import android.text.InputType
+import android.view.Gravity
+import android.view.View
+import android.widget.EditText
+import android.widget.FrameLayout
+import android.widget.LinearLayout
+import android.widget.ScrollView
+import android.widget.Switch
+import android.widget.TextView
+import java.time.LocalDate
+import java.util.Locale
+
+/** Settings in the LifeTrack style: profile, language, smart GPS walks. */
+class SettingsActivity : Activity() {
+
+    private fun dp(v: Int) = Ui.dp(this, v)
+    private lateinit var goal: EditText
+    private lateinit var height: EditText
+    private lateinit var weight: EditText
+    private lateinit var age: EditText
+    private var male = true
+    private var english = false
+    private lateinit var gpsSwitch: Switch
+    private lateinit var strideText: TextView
+    private lateinit var alwaysBox: LinearLayout
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        L.load(this)
+        Ui.window(this)
+        male = StepStore.male(this)
+        english = L.en
+        setContentView(build())
+    }
+
+    override fun onResume() {
+        super.onResume()
+        if (::gpsSwitch.isInitialized) {
+            gpsSwitch.isChecked = WalkStore.gpsEnabled(this) && hasLoc()
+            showStride()
+            showAlways()
+        }
+    }
+
+    private fun hasBg() = android.os.Build.VERSION.SDK_INT < 29 ||
+        checkSelfPermission(Manifest.permission.ACCESS_BACKGROUND_LOCATION) == PackageManager.PERMISSION_GRANTED
+
+    /** "Allow all the time": GPS walks work after a phone restart without opening the app. */
+    private fun showAlways() {
+        alwaysBox.removeAllViews()
+        if (!hasLoc() || !WalkStore.gpsEnabled(this)) return
+        if (hasBg()) {
+            alwaysBox.addView(Ui.text(this, L.t("✅ Phone එක restart කළත් GPS ඇවිදීම් වැඩ කරනවා.",
+                "✅ GPS walks work even after the phone restarts."), 13f, Ui.GREEN).apply { setPadding(0, dp(12), 0, 0) })
+            return
+        }
+        alwaysBox.addView(Ui.text(this, L.t(
+            "Phone එක restart කළාට පස්සේ app එක open නොකර GPS වැඩ කරන්න, ඊළඟ තිරයේ \"Allow all the time\" තෝරන්න.",
+            "To use GPS after a restart without opening the app, choose \"Allow all the time\" on the next screen."), 12f, Ui.SUB).apply { setPadding(0, dp(12), 0, dp(8)) })
+        alwaysBox.addView(Ui.gradButton(this, L.t("📍 සැමවිටම ඉඩ දෙන්න", "📍 Allow all the time")) {
+            requestPermissions(arrayOf(Manifest.permission.ACCESS_BACKGROUND_LOCATION), 8)
+        })
+    }
+
+    private fun hasLoc() = checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
+
+    private fun build(): View {
+        val root = FrameLayout(this).apply { setBackgroundColor(Ui.BG) }
+        val col = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(18), dp(18), dp(18), dp(40))
+        }
+        root.addView(ScrollView(this).apply { addView(col) })
+
+        // header
+        val head = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
+        head.addView(Ui.iconBox(this, R.drawable.ic_back, Ui.FG, 40).apply { setOnClickListener { finish() } })
+        head.addView(Ui.text(this, L.t("සැකසුම්", "Settings"), 22f, Ui.FG, true).apply { setPadding(dp(14), 0, 0, 0) })
+        col.addView(head)
+
+        // profile card
+        col.addView(section(L.t("ඔබ ගැන", "About you")))
+        val prof = Ui.card(this)
+        goal = field(prof, L.t("දවසේ ඉලක්කය (පියවර)", "Daily goal (steps)"), StepStore.goal(this))
+        val row = LinearLayout(this)
+        height = field(row, L.t("උස cm", "Height cm"), StepStore.heightCm(this), half = true)
+        weight = field(row, L.t("බර kg", "Weight kg"), StepStore.weightKg(this), half = true)
+        prof.addView(row)
+        age = field(prof, L.t("වයස", "Age"), StepStore.age(this))
+        prof.addView(Ui.text(this, L.t("ස්ත්‍රී / පුරුෂ", "Sex"), 12f, Ui.SUB).apply { setPadding(0, dp(10), 0, dp(6)) })
+        prof.addView(segmented(listOf(L.t("පිරිමි", "Male"), L.t("ගැහැණු", "Female")), if (male) 0 else 1) { male = it == 0 })
+        col.addView(prof)
+
+        // language
+        col.addView(section(L.t("භාෂාව / Language", "Language / භාෂාව")))
+        val lang = Ui.card(this)
+        lang.addView(segmented(listOf("සිංහල", "English"), if (english) 1 else 0) { english = it == 1 })
+        col.addView(lang)
+
+        // GPS walks
+        col.addView(section(L.t("දුර මැනීම (GPS)", "Distance (GPS)")))
+        val gps = Ui.card(this)
+        val gr = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
+        gr.addView(Ui.iconBox(this, R.drawable.ic_map, Ui.PEACH, 40, Ui.CARD2))
+        gr.addView(LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(12), 0, dp(8), 0)
+            layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
+            addView(Ui.text(this@SettingsActivity, L.t("ස්මාර්ට් GPS ඇවිදීම්", "Smart GPS walks"), 15f, Ui.FG, true))
+            addView(Ui.text(this@SettingsActivity, L.t(
+                "විනාඩියක් දිගටම ඇවිදිනකොට විතරක් GPS ඔන් වෙලා දුර මනිනවා. බැටරිය වැඩිය යන්නෑ.",
+                "GPS turns on only while you keep walking for a minute. Light on battery."), 12f, Ui.SUB))
+        })
+        gpsSwitch = Switch(this).apply {
+            isChecked = WalkStore.gpsEnabled(this@SettingsActivity) && hasLoc()
+            setOnCheckedChangeListener { _, on ->
+                if (on && !hasLoc()) {
+                    requestPermissions(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION), 7)
+                } else {
+                    WalkStore.setGps(this@SettingsActivity, on)
+                    showAlways()
+                }
+            }
+        }
+        gr.addView(gpsSwitch)
+        gps.addView(gr)
+        strideText = Ui.text(this, "", 13f, Ui.FG).apply { setPadding(0, dp(14), 0, dp(10)) }
+        gps.addView(strideText)
+        gps.addView(Ui.outlineButton(this, L.t("පියවර දිග නැවත ඉගෙනගන්න", "Re-learn step length")) {
+            AlertDialog.Builder(this)
+                .setMessage(L.t("ඉගෙනගත්ත පියවර දිග මකලා ආයෙත් උසෙන් ගණන් කරන්නද?", "Forget the learned step length and use your height again?"))
+                .setPositiveButton(L.t("ඔව්", "Yes")) { _, _ -> WalkStore.resetStride(this); showStride() }
+                .setNegativeButton(L.t("නෑ", "No"), null).show()
+        })
+        alwaysBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        gps.addView(alwaysBox)
+        col.addView(gps)
+        showStride()
+        showAlways()
+
+        // battery
+        col.addView(section(L.t("බැටරිය", "Battery")))
+        val bat = Ui.card(this)
+        bat.addView(Ui.text(this, L.t(
+            "පියවර නොනැවතී ගණන් වෙන්න LifeTrack එකට බැටරි සීමා නැතුව දුවන්න ඉඩ දෙන්න.",
+            "Let LifeTrack run without battery limits so steps keep counting."), 13f, Ui.SUB).apply { setPadding(0, 0, 0, dp(10)) })
+        bat.addView(Ui.outlineButton(this, L.t("බැටරි සැකසුම් විවෘත කරන්න", "Open battery settings")) {
+            try {
+                startActivity(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:$packageName")))
+            } catch (e: Exception) {
+                startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
+            }
+        })
+        col.addView(bat)
+
+        col.addView(View(this), LinearLayout.LayoutParams(-1, dp(22)))
+        col.addView(Ui.gradButton(this, L.t("සුරකින්න", "Save")) { save() })
+        return root
+    }
+
+    private fun showStride() {
+        val s = WalkStore.stride(this)
+        val cm = String.format(Locale.US, "%.0f", StepStore.strideM(this) * 100)
+        strideText.text = if (s != null)
+            L.t("✅ ඔබේ පියවර දිග: $cm cm (ඇවිදීම් ${WalkStore.strideWalks(this)} කින් ඉගෙනගත්තා)",
+                "✅ Your step length: $cm cm (learned from ${WalkStore.strideWalks(this)} walks)")
+        else
+            L.t("📏 දැනට පියවර දිග: $cm cm (උසෙන් ගණන් කළා). මීටර් 300+ ඇවිද්දම GPS එකෙන් ඉගෙනගන්නවා.",
+                "📏 Step length now: $cm cm (from your height). Learns from GPS after a 300 m+ walk.")
+    }
+
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == 7) {
+            val ok = hasLoc()
+            WalkStore.setGps(this, ok)
+            gpsSwitch.isChecked = ok
+            if (ok) StepService.start(this)   // restart with location allowed
+            showAlways()
+        }
+        if (requestCode == 8) {
+            if (!hasBg()) {
+                // some phones only allow it from the app's settings page
+                try {
+                    startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName")))
+                } catch (e: Exception) { }
+            }
+            StepService.start(this)
+            showAlways()
+        }
+    }
+
+    private fun section(t: String) = Ui.text(this, t, 13f, Ui.SUB, true).apply {
+        setPadding(dp(4), dp(22), 0, dp(8))
+    }
+
+    private fun field(parent: LinearLayout, title: String, value: Int, half: Boolean = false): EditText {
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = if (half) LinearLayout.LayoutParams(0, -2, 1f).apply { setMargins(0, 0, dp(6), 0) }
+            else LinearLayout.LayoutParams(-1, -2)
+            setPadding(0, dp(6), 0, dp(6))
+        }
+        box.addView(Ui.text(this, title, 12f, Ui.SUB).apply { setPadding(0, 0, 0, dp(6)) })
+        val e = EditText(this).apply {
+            setText(value.toString())
+            inputType = InputType.TYPE_CLASS_NUMBER
+            setTextColor(Ui.FG); textSize = 16f
+            background = Ui.round(Ui.CARD2, 12, this@SettingsActivity)
+            setPadding(dp(14), dp(10), dp(14), dp(10))
+        }
+        box.addView(e)
+        parent.addView(box)
+        return e
+    }
+
+    /** Two or more choices side by side; the chosen one has the gradient. */
+    private fun segmented(items: List<String>, selected: Int, onPick: (Int) -> Unit): View {
+        val bar = LinearLayout(this).apply {
+            background = Ui.round(Ui.CARD2, 14, this@SettingsActivity)
+            setPadding(dp(4), dp(4), dp(4), dp(4))
+        }
+        val cells = mutableListOf<TextView>()
+        fun paint(sel: Int) = cells.forEachIndexed { i, tv ->
+            tv.background = if (i == sel) Ui.gradient(this, 11) else null
+            tv.setTextColor(if (i == sel) Color.WHITE else Ui.SUB)
+        }
+        items.forEachIndexed { i, s ->
+            val tv = Ui.text(this, s, 14f, Ui.SUB, true).apply {
+                gravity = Gravity.CENTER
+                layoutParams = LinearLayout.LayoutParams(0, dp(40), 1f)
+                setOnClickListener { paint(i); onPick(i) }
+            }
+            cells += tv; bar.addView(tv)
+        }
+        paint(selected)
+        return bar
+    }
+
+    private fun save() {
+        val g = goal.text.toString().toIntOrNull()?.coerceIn(500, 100_000) ?: StepStore.goal(this)
+        val h = height.text.toString().toIntOrNull()?.coerceIn(80, 250) ?: StepStore.heightCm(this)
+        val w = weight.text.toString().toIntOrNull()?.coerceIn(20, 250) ?: StepStore.weightKg(this)
+        val a = age.text.toString().toIntOrNull()?.coerceIn(10, 110) ?: StepStore.age(this)
+        val weightChanged = w != StepStore.weightKg(this)
+        StepStore.prefs(this).edit()
+            .putInt(StepStore.KEY_GOAL, g).putInt(StepStore.KEY_HEIGHT, h)
+            .putInt(StepStore.KEY_WEIGHT, w).putInt(StepStore.KEY_AGE, a)
+            .putBoolean(StepStore.KEY_MALE, male).apply()
+        if (weightChanged) HealthStore.setWeight(this, LocalDate.now(), w.toDouble())
+        if (english != L.en) L.set(this, english)
+        Notifs.update(this)
+        finish()
+    }
+}

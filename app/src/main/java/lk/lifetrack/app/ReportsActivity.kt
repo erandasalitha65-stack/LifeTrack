@@ -1,5 +1,7 @@
 package lk.lifetrack.app
 
+import java.util.Locale
+import java.time.format.DateTimeFormatter
 import android.app.Activity
 import android.app.AlertDialog
 import android.app.DatePickerDialog
@@ -14,18 +16,29 @@ import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
+import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.pdf.PdfRenderer
+import android.net.Uri
+import android.provider.MediaStore
+import androidx.core.content.FileProvider
+import com.google.android.gms.tasks.Tasks
+import com.google.mlkit.vision.common.InputImage
+import com.google.mlkit.vision.text.TextRecognition
+import com.google.mlkit.vision.text.latin.TextRecognizerOptions
+import java.io.File
 import java.time.LocalDate
 
 /** Type in lab report results, see the latest values (in range or not) and how they changed. */
 class ReportsActivity : Activity() {
 
-    private val bg = Color.parseColor("#101418")
-    private val card = Color.parseColor("#1B2128")
-    private val fg = Color.parseColor("#ECEFF1")
-    private val sub = Color.parseColor("#90A4AE")
-    private val accent = Color.parseColor("#4FC3F7")
-    private val green = Color.parseColor("#66BB6A")
-    private val orange = Color.parseColor("#FFB74D")
+    private val bg = Ui.BG
+    private val card = Ui.CARD
+    private val fg = Ui.FG
+    private val sub = Ui.SUB
+    private val accent = Ui.PEACH
+    private val green = Ui.GREEN
+    private val orange = Ui.ORANGE
 
     private lateinit var latestBox: LinearLayout
     private lateinit var reportsBox: LinearLayout
@@ -35,13 +48,16 @@ class ReportsActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         L.load(this)
-        window.statusBarColor = bg
-        window.navigationBarColor = bg
+        builtEn = L.en
+        Ui.window(this)
         setContentView(buildUi())
     }
 
+    private var builtEn = false
+
     override fun onResume() {
         super.onResume()
+        if (builtEn != L.en) { recreate(); return }
         refresh()
     }
 
@@ -63,19 +79,27 @@ class ReportsActivity : Activity() {
             setPadding(dp(16), dp(16), dp(16), dp(24))
         }
         val header = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-        header.addView(label("‹", 30f, fg).apply { setPadding(dp(4), 0, dp(14), 0); setOnClickListener { finish() } })
+        header.addView(Ui.back(this))
         header.addView(label(L.t("වෛද්‍ය වාර්තා", "Medical reports"), 22f, fg, true).apply { layoutParams = LinearLayout.LayoutParams(0, -2, 1f) })
         header.addView(label("📋", 22f, fg).apply {
             setPadding(dp(12), dp(4), dp(4), dp(4)); setOnClickListener { testsDialog() }
         })
         root.addView(header)
 
-        root.addView(label(L.t("+  අලුත් වාර්තාවක් එකතු කරන්න", "+  Add a new report"), 18f, Color.parseColor("#0B1A22"), true).apply {
+        root.addView(label(L.t("+  අලුත් වාර්තාවක් එකතු කරන්න", "+  Add a new report"), 18f, Color.WHITE, true).apply {
             gravity = Gravity.CENTER
             setPadding(0, dp(16), 0, dp(16))
-            background = GradientDrawable().apply { setColor(accent); cornerRadius = dp(16).toFloat() }
+            background = Ui.gradient(this@ReportsActivity, 16)
             layoutParams = LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(14) }
             setOnClickListener { chooseGroups() }
+        })
+
+        root.addView(label(L.t("📄  PDF / ඡායාරූපයෙන් තනියම කියවන්න", "📄  Read from PDF / photo"), 16f, fg, true).apply {
+            gravity = Gravity.CENTER
+            setPadding(0, dp(14), 0, dp(14))
+            background = GradientDrawable().apply { setColor(Color.TRANSPARENT); cornerRadius = dp(16).toFloat(); setStroke(dp(1), Ui.CARD2) }
+            layoutParams = LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(10) }
+            setOnClickListener { chooseSource() }
         })
 
         val latest = cardBox()
@@ -95,11 +119,11 @@ class ReportsActivity : Activity() {
             gravity = Gravity.CENTER
             layoutParams = LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(16) }
         })
-        root.addView(label("Eranda Salitha · Sri Lanka", 12f, Color.parseColor("#546E7A")).apply {
+        root.addView(label("Eranda Salitha · Sri Lanka", 12f, Ui.SUB).apply {
             gravity = Gravity.CENTER
             layoutParams = LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(10) }
         })
-        return ScrollView(this).apply { setBackgroundColor(bg); isFillViewport = true; addView(root) }
+        return Ui.page(this, ScrollView(this).apply { addView(root) }, Ui.Tab.REPORTS)
     }
 
     private fun statusColor(s: Int?) = when (s) { 0 -> green; null -> fg; else -> orange }
@@ -268,11 +292,171 @@ class ReportsActivity : Activity() {
             val st = ReportStore.status(t, v)
             "$d      $v ${t.unit}${statusTag(st)}"
         }
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(22), dp(4), dp(22), 0)
+        }
+        box.addView(label(L.t("සාමාන්‍ය පරාසය", "Normal range") + ": ${ReportStore.rangeText(t)} ${t.unit}", 13f, sub))
+        // trend chart, oldest → newest, green band = normal range
+        val nums = h.reversed().mapNotNull { (d, v) -> ReportStore.number(v)?.let { d to it.toFloat() } }
+        if (nums.size >= 2) {
+            val chart = CurveChartView(this).apply {
+                heightDp = 170
+                layoutParams = LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(10) }
+            }
+            val shortDate = { d: String -> try { LocalDate.parse(d).format(DateTimeFormatter.ofPattern("M/d/yy", Locale.US)) } catch (e: Exception) { d } }
+            chart.set(
+                listOf(CurveChartView.Series(nums.map { it.second }, Ui.PURPLE, Ui.PEACH)),
+                nums.map { shortDate(it.first) },
+                low = t.low.takeIf { !it.isNaN() }?.toFloat(),
+                high = t.high.takeIf { !it.isNaN() }?.toFloat(),
+                tooltip = h.first().second + " " + t.unit
+            )
+            box.addView(chart)
+        }
+        box.addView(label(lines, 14f, fg).apply { setPadding(0, dp(12), 0, 0); setLineSpacing(0f, 1.3f) })
         AlertDialog.Builder(this)
             .setTitle(t.name)
-            .setMessage(L.t("සාමාන්‍ය පරාසය", "Normal range") + ": ${ReportStore.rangeText(t)} ${t.unit}\n\n$lines")
+            .setView(ScrollView(this).apply { addView(box) })
             .setPositiveButton(L.t("හරි", "OK"), null)
             .show()
+    }
+
+    // ---------- read a report from PDF files or photos ----------
+
+    private var photoUri: Uri? = null
+    private val REQ_FILES = 51
+    private val REQ_CAMERA = 52
+
+    private fun chooseSource() {
+        AlertDialog.Builder(this)
+            .setTitle(L.t("වාර්තාව කොහෙන්ද?", "Where is the report?"))
+            .setItems(arrayOf(
+                L.t("📄 PDF / ඡායාරූප files තෝරන්න (කීපයක් වුණත්)", "📄 Choose PDF / photo files (one or more)"),
+                L.t("📷 Camera එකෙන් ඡායාරූපයක් ගන්න", "📷 Take a photo")
+            )) { _, w ->
+                if (w == 0) {
+                    try {
+                        val i = Intent(Intent.ACTION_GET_CONTENT).apply {
+                            type = "*/*"
+                            putExtra(Intent.EXTRA_MIME_TYPES, arrayOf("application/pdf", "image/*"))
+                            putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)
+                            addCategory(Intent.CATEGORY_OPENABLE)
+                        }
+                        startActivityForResult(i, REQ_FILES)
+                    } catch (e: Exception) {
+                        msg(L.t("Files open කරන්න බැරි වුණා.", "Could not open files."))
+                    }
+                } else {
+                    try {
+                        val dir = File(cacheDir, "labels").apply { mkdirs() }
+                        val uri = FileProvider.getUriForFile(this, "$packageName.fileprovider", File(dir, "report.jpg"))
+                        photoUri = uri
+                        startActivityForResult(
+                            Intent(MediaStore.ACTION_IMAGE_CAPTURE).putExtra(MediaStore.EXTRA_OUTPUT, uri)
+                                .addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION or Intent.FLAG_GRANT_READ_URI_PERMISSION),
+                            REQ_CAMERA
+                        )
+                    } catch (e: Exception) {
+                        msg(L.t("Camera එක open කරන්න බැරි වුණා.", "Could not open the camera."))
+                    }
+                }
+            }
+            .setNegativeButton(L.t("අවලංගු", "Cancel"), null)
+            .show()
+    }
+
+    private fun msg(m: String) {
+        AlertDialog.Builder(this).setMessage(m).setPositiveButton(L.t("හරි", "OK"), null).show()
+    }
+
+    @Deprecated("Deprecated in Java")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (resultCode != RESULT_OK) return
+        val uris = mutableListOf<Uri>()
+        if (requestCode == REQ_CAMERA) photoUri?.let { uris += it }
+        if (requestCode == REQ_FILES) {
+            val clip = data?.clipData
+            if (clip != null) {
+                for (i in 0 until clip.itemCount) uris.add(clip.getItemAt(i).uri)
+            } else {
+                data?.data?.let { uris.add(it) }
+            }
+        }
+        if (uris.isNotEmpty()) readReports(uris)
+    }
+
+    /** PDF page -> picture, so scanned PDFs can be read too. */
+    private fun pdfPages(uri: Uri): List<Bitmap> {
+        val out = mutableListOf<Bitmap>()
+        val fd = contentResolver.openFileDescriptor(uri, "r") ?: return out
+        fd.use {
+            PdfRenderer(it).use { pdf ->
+                for (i in 0 until minOf(pdf.pageCount, 6)) {
+                    pdf.openPage(i).use { page ->
+                        val scale = 1800f / page.width
+                        val bmp = Bitmap.createBitmap((page.width * scale).toInt(), (page.height * scale).toInt(), Bitmap.Config.ARGB_8888)
+                        bmp.eraseColor(Color.WHITE)
+                        page.render(bmp, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+                        out += bmp
+                    }
+                }
+            }
+        }
+        return out
+    }
+
+    private fun readReports(uris: List<Uri>) {
+        val wait = AlertDialog.Builder(this)
+            .setMessage(L.t("📖 වාර්තා කියවමින්... (${uris.size})", "📖 Reading reports... (${uris.size})"))
+            .setCancelable(false).show()
+        val tests = ReportStore.tests(this)
+        Thread {
+            val values = mutableMapOf<Long, String>()
+            var date: LocalDate? = null
+            var failed = 0
+            val ocr = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
+            for (u in uris) {
+                try {
+                    val type = contentResolver.getType(u) ?: ""
+                    val images = if (type.contains("pdf") || u.toString().lowercase().endsWith(".pdf"))
+                        pdfPages(u).map { InputImage.fromBitmap(it, 0) }
+                    else listOf(InputImage.fromFilePath(this, u))
+                    for (img in images) {
+                        val text = Tasks.await(ocr.process(img))
+                        if (date == null) date = ReportReader.findDate(text.text)
+                        ReportReader.parse(text, tests, values)
+                    }
+                } catch (e: Exception) {
+                    failed++
+                }
+            }
+            runOnUiThread {
+                if (isFinishing) return@runOnUiThread
+                wait.dismiss()
+                if (values.isEmpty()) {
+                    msg(L.t("වාර්තාවේ පරීක්ෂණ අගයන් හොයාගන්න බැරි වුණා. ඡායාරූපය පැහැදිලිද බලන්න, නැත්නම් අතින් දාන්න.",
+                        "Could not find test results. Check the photo is clear, or add them by hand."))
+                    return@runOnUiThread
+                }
+                val found = ReportStore.Report(-1L, (date ?: LocalDate.now()).toString(), values)
+                val groups = ReportStore.GROUPS.filter { g -> tests.any { it.group == g && values.containsKey(it.id) } }
+                AlertDialog.Builder(this)
+                    .setTitle(L.t("✅ අගයන් ${values.size}ක් හම්බ වුණා", "✅ Found ${values.size} results"))
+                    .setMessage(L.t(
+                        "දිනය: ${found.date}" + (if (date == null) " (හම්බ වුණේ නැහැ, අද දිනය දැම්මා)" else "") +
+                            (if (failed > 0) "\n⚠ files $failed ක් කියවන්න බැරි වුණා." else "") +
+                            "\n\nඊළඟ පිටුවේ හැම අගයක්ම කඩදාසිය එක්ක සසඳලා, වැරදි ඒවා හදලා Save කරන්න.",
+                        "Date: ${found.date}" + (if (date == null) " (not found, today used)" else "") +
+                            (if (failed > 0) "\n⚠ $failed file(s) could not be read." else "") +
+                            "\n\nOn the next page, check every value against the paper, fix any mistakes and Save."
+                    ))
+                    .setPositiveButton(L.t("ඊළඟ", "Next")) { _, _ -> reportForm(found, groups) }
+                    .setNegativeButton(L.t("අවලංගු", "Cancel"), null)
+                    .show()
+            }
+        }.start()
     }
 
     // ---------- tests list (names, units, ranges) ----------

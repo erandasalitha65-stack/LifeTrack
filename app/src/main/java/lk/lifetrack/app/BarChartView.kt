@@ -15,6 +15,7 @@ class BarChartView(context: Context) : View(context) {
     var values = IntArray(7)
     var labels = Array(7) { "" }
     var goal = 7500
+    var labelFmt: ((Int) -> String)? = null
 
     private val d = resources.displayMetrics.density
     private val bar = Paint(Paint.ANTI_ALIAS_FLAG)
@@ -57,7 +58,7 @@ class BarChartView(context: Context) : View(context) {
             if (v > 0) {
                 canvas.drawRoundRect(cx - bw / 2, bottom - h, cx + bw / 2, bottom, 5 * d, 5 * d, bar)
                 text.color = Color.parseColor("#CFD8DC")
-                canvas.drawText(short(v), cx, bottom - h - 5 * d, text)
+                canvas.drawText(labelFmt?.invoke(v) ?: short(v), cx, bottom - h - 5 * d, text)
             }
             text.color = if (i == values.size - 1) Color.parseColor("#ECEFF1") else Color.parseColor("#90A4AE")
             canvas.drawText(labels[i], cx, height - 5 * d, text)

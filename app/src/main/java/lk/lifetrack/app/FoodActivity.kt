@@ -32,12 +32,12 @@ import java.util.Locale
 /** Food diary: every food in grams / ml, own measures (spoon, cup ...), packets with what is left, label photo. */
 class FoodActivity : Activity() {
 
-    private val bg = Color.parseColor("#101418")
-    private val card = Color.parseColor("#1B2128")
-    private val fg = Color.parseColor("#ECEFF1")
-    private val sub = Color.parseColor("#90A4AE")
-    private val accent = Color.parseColor("#4FC3F7")
-    private val orange = Color.parseColor("#FFB74D")
+    private val bg = Ui.BG
+    private val card = Ui.CARD
+    private val fg = Ui.FG
+    private val sub = Ui.SUB
+    private val accent = Ui.PEACH
+    private val orange = Ui.ORANGE
 
     private var day: LocalDate = LocalDate.now()
 
@@ -71,12 +71,12 @@ class FoodActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         L.load(this)
+        builtEn = L.en
         savedInstanceState?.let {
             photoUri = it.getString("photo")?.let { u -> Uri.parse(u) }
             pendingName = it.getString("name") ?: ""
         }
-        window.statusBarColor = bg
-        window.navigationBarColor = bg
+        Ui.window(this)
         setContentView(buildUi())
     }
 
@@ -86,8 +86,11 @@ class FoodActivity : Activity() {
         outState.putString("name", pendingName)
     }
 
+    private var builtEn = false
+
     override fun onResume() {
         super.onResume()
+        if (builtEn != L.en) { recreate(); return }
         refresh()
     }
 
@@ -106,13 +109,10 @@ class FoodActivity : Activity() {
     }
 
     private fun bigButton(text: String, filled: Boolean, onClick: () -> Unit) = label(text, if (filled) 18f else 16f,
-        if (filled) Color.parseColor("#0B1A22") else fg, true).apply {
+        if (filled) Color.WHITE else fg, true).apply {
         gravity = Gravity.CENTER
         setPadding(0, dp(if (filled) 16 else 14), 0, dp(if (filled) 16 else 14))
-        background = GradientDrawable().apply {
-            setColor(if (filled) accent else card); cornerRadius = dp(16).toFloat()
-            if (!filled) setStroke(dp(1), accent)
-        }
+        background = if (filled) Ui.gradient(this@FoodActivity, 16) else GradientDrawable().apply { setColor(Color.TRANSPARENT); cornerRadius = dp(16).toFloat(); setStroke(dp(1), Ui.CARD2) }
         layoutParams = LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(if (filled) 14 else 10) }
         setOnClickListener { onClick() }
     }
@@ -134,9 +134,7 @@ class FoodActivity : Activity() {
 
         // header
         val header = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-        header.addView(label("‹", 30f, fg).apply {
-            setPadding(dp(4), 0, dp(14), 0); setOnClickListener { finish() }
-        })
+        header.addView(Ui.back(this))
         header.addView(label(t("ආහාර සටහන", "Food diary"), 22f, fg, true).apply {
             layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
         })
@@ -165,9 +163,14 @@ class FoodActivity : Activity() {
         root.addView(dateRow)
 
         // totals
-        val totals = cardBox().apply { gravity = Gravity.CENTER_HORIZONTAL }
-        totals.addView(label(t("කාපු කැලරි", "Calories eaten"), 13f, sub).apply { gravity = Gravity.CENTER })
-        kcalText = label("0 kcal", 34f, orange, true).apply { gravity = Gravity.CENTER }
+        val totals = cardBox().apply {
+            gravity = Gravity.CENTER_HORIZONTAL
+            background = Ui.gradient(this@FoodActivity, 24)
+            setPadding(dp(16), dp(18), dp(16), dp(16))
+        }
+        val soft = Color.argb(215, 255, 255, 255)
+        totals.addView(label(t("කාපු කැලරි", "Calories eaten"), 13f, soft).apply { gravity = Gravity.CENTER })
+        kcalText = label("0 kcal", 36f, Color.WHITE, true).apply { gravity = Gravity.CENTER }
         totals.addView(kcalText)
         val macroRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -175,18 +178,18 @@ class FoodActivity : Activity() {
         }
         val names = arrayOf(t("ප්‍රෝටීන්", "Protein"), t("කාබෝහයිඩ්‍රේට්", "Carbs"), t("මේදය", "Fat"), t("සීනි", "Sugar"))
         macroTexts = Array(4) { i ->
-            val v = label("0 g", 17f, fg, true).apply { gravity = Gravity.CENTER }
+            val v = label("0 g", 17f, Color.WHITE, true).apply { gravity = Gravity.CENTER }
             val box = LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER
                 layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
                 addView(v)
-                addView(label(names[i], 11f, sub).apply { gravity = Gravity.CENTER })
+                addView(label(names[i], 11f, soft).apply { gravity = Gravity.CENTER })
             }
             macroRow.addView(box)
             v
         }
         totals.addView(macroRow)
-        totals.addView(label(t("සියලු පෝෂක බලන්න  ›", "See all nutrients  ›"), 13f, accent).apply {
+        totals.addView(label(t("සියලු පෝෂක බලන්න  ›", "See all nutrients  ›"), 13f, Color.WHITE, true).apply {
             gravity = Gravity.CENTER; setPadding(0, dp(12), 0, 0)
             setOnClickListener { allNutrientsDialog() }
         })
@@ -211,12 +214,12 @@ class FoodActivity : Activity() {
         eaten.addView(listBox)
         root.addView(eaten)
 
-        root.addView(label("Eranda Salitha · Sri Lanka", 12f, Color.parseColor("#546E7A")).apply {
+        root.addView(label("Eranda Salitha · Sri Lanka", 12f, Ui.SUB).apply {
             gravity = Gravity.CENTER
             layoutParams = LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(18) }
         })
 
-        return ScrollView(this).apply { setBackgroundColor(bg); isFillViewport = true; addView(root) }
+        return Ui.page(this, ScrollView(this).apply { addView(root) }, Ui.Tab.FOOD)
     }
 
     private fun amountText(e: FoodStore.Entry): String =
@@ -482,7 +485,7 @@ class FoodActivity : Activity() {
             row.addView(top)
             val frac = if (p.size > 0) p.left / p.size else 0.0
             val track = LinearLayout(this).apply {
-                background = GradientDrawable().apply { setColor(Color.parseColor("#22303A")); cornerRadius = dp(4).toFloat() }
+                background = GradientDrawable().apply { setColor(Ui.CARD2); cornerRadius = dp(4).toFloat() }
                 layoutParams = LinearLayout.LayoutParams(-1, dp(8)).apply { topMargin = dp(6) }
             }
             track.addView(View(this).apply {

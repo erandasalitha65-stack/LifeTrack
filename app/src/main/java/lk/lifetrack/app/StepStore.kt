@@ -65,7 +65,10 @@ object StepStore {
     fun burned(c: Context, steps: Int): Double = bmr(c) * 1.2 + kcal(c, steps)
 
     /** Step length is about 41.5% of body height. */
-    fun km(c: Context, steps: Int): Double = steps * heightCm(c) * 0.415 / 100_000.0
+    fun km(c: Context, steps: Int): Double = steps * strideM(c) / 1000.0
+
+    /** Step length in meters: learned from GPS walks, else from height. */
+    fun strideM(c: Context): Double = WalkStore.stride(c) ?: heightCm(c) * 0.415 / 100.0
 
     /** Rough walking energy: about 0.7 kcal per kg per km. */
     fun kcal(c: Context, steps: Int): Double = km(c, steps) * weightKg(c) * 0.7

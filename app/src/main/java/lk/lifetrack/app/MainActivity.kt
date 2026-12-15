@@ -2,6 +2,7 @@ package lk.lifetrack.app
 
 import android.Manifest
 import android.app.Activity
+import android.animation.ValueAnimator
 import android.app.AlertDialog
 import android.content.Intent
 import android.content.SharedPreferences
@@ -18,6 +19,7 @@ import android.text.InputType
 import android.view.Gravity
 import android.view.View
 import android.widget.EditText
+import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
@@ -28,42 +30,69 @@ import java.util.Locale
 
 class MainActivity : Activity() {
 
-    private val bg = Color.parseColor("#101418")
-    private val card = Color.parseColor("#1B2128")
-    private val fg = Color.parseColor("#ECEFF1")
-    private val sub = Color.parseColor("#90A4AE")
-    private val green = Color.parseColor("#66BB6A")
-    private val amber = Color.parseColor("#FFB74D")
+    private val bg = Ui.BG
+    private val card = Ui.CARD
+    private val fg = Ui.FG
+    private val sub = Ui.SUB
+    private val green = Ui.GREEN
+    private val amber = Ui.ORANGE
 
-    private lateinit var ring: RingView
-    private lateinit var kmText: TextView
-    private lateinit var kcalText: TextView
-    private lateinit var minText: TextView
+    private lateinit var stepsText: TextView
+    private lateinit var goalText: TextView
+    private lateinit var dayText: TextView
+    private lateinit var ecg: EcgView
+    private lateinit var tileFood: TextView
+    private lateinit var tileSleep: TextView
+    private lateinit var tileReport: TextView
     private lateinit var status: TextView
-    private lateinit var foodText: TextView
-    private lateinit var chart: BarChartView
-    private lateinit var weekText: TextView
-    private lateinit var history: LinearLayout
+    private lateinit var foodList: LinearLayout
 
     private var asked = false
-    private val SI_DAYS = arrayOf("සඳු", "අඟ", "බදා", "බ්‍රහ", "සිකු", "සෙන", "ඉරි")
-    private val prefListener = SharedPreferences.OnSharedPreferenceChangeListener { _, _ -> refresh() }
+    private var shownSteps = 0
+    private var stepAnim: ValueAnimator? = null
+    private val prefListener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+        // a step: only update the step numbers (fast); anything else: whole page
+        if (key != null && (key.startsWith("live_") || key.startsWith("d_") || key == "last_raw" || key == "last_elapsed")) showSteps()
+        else refresh()
+    }
 
     private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        window.statusBarColor = bg
-        window.navigationBarColor = bg
+        Ui.window(this)
         L.load(this)
+        builtEn = L.en
         setContentView(buildUi())
     }
 
+    private var builtEn = false
+
     override fun onResume() {
         super.onResume()
+        if (builtEn != L.en) { recreate(); return }
         StepStore.prefs(this).registerOnSharedPreferenceChangeListener(prefListener)
         ensurePermissions()
         refresh()
+        askSleep()
+    }
+
+    /** Once each morning: "last night 22:40 - 05:50, is that right?" */
+    private fun askSleep() {
+        val today = LocalDate.now()
+        val n = SleepStore.get(this, today) ?: return
+        val key = "sleep_asked_$today"
+        val p = StepStore.prefs(this)
+        if (n.ok || p.getBoolean(key, false)) return
+        p.edit().putBoolean(key, true).apply()
+        android.app.AlertDialog.Builder(this)
+            .setTitle(L.t("🌙 ඊයේ රෑ නින්ද", "🌙 Last night"))
+            .setMessage(L.t("ඊයේ රෑ ", "You slept ") + "${SleepStore.timeOf(n.start)} – ${SleepStore.timeOf(n.end)}" +
+                L.t(" නිදාගත්තා", "") + "\n(" + SleepStore.duration(n.minutes) + ")\n\n" + L.t("හරිද?", "Is that right?"))
+            .setPositiveButton(L.t("✓ හරි", "✓ Yes")) { _, _ -> n.ok = true; SleepStore.save(this, n); refresh() }
+            .setNeutralButton(L.t("✏️ හදන්න", "✏️ Fix")) { _, _ -> startActivity(Intent(this, SleepActivity::class.java)) }
+            .setNegativeButton(L.t("පස්සේ", "Later"), null)
+            .show()
     }
 
     override fun onPause() {
@@ -81,11 +110,19 @@ class MainActivity : Activity() {
             need += Manifest.permission.ACTIVITY_RECOGNITION
         if (Build.VERSION.SDK_INT >= 33 && !granted(Manifest.permission.POST_NOTIFICATIONS))
             need += Manifest.permission.POST_NOTIFICATIONS
+        // smart GPS walks: ask once at the first start (can be changed in Settings)
+        val p = StepStore.prefs(this)
+        if (WalkStore.gpsEnabled(this) && !granted(Manifest.permission.ACCESS_FINE_LOCATION) && !p.getBoolean("loc_asked", false)) {
+            p.edit().putBoolean("loc_asked", true).apply()
+            need += Manifest.permission.ACCESS_FINE_LOCATION
+            need += Manifest.permission.ACCESS_COARSE_LOCATION
+        }
         if (need.isNotEmpty() && !asked) {
             asked = true
             requestPermissions(need.toTypedArray(), 1)
         } else {
             StepService.start(this)
+            SleepStore.register(this)
         }
     }
 
@@ -100,142 +137,197 @@ class MainActivity : Activity() {
 
     // ---------- UI ----------
 
-    private fun cardBox(): LinearLayout = LinearLayout(this).apply {
-        orientation = LinearLayout.VERTICAL
-        setPadding(dp(16), dp(14), dp(16), dp(14))
-        background = GradientDrawable().apply { setColor(card); cornerRadius = dp(18).toFloat() }
-        layoutParams = LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(12) }
-    }
+    private fun label(t: String, size: Float, color: Int, bold: Boolean = false) = Ui.text(this, t, size, color, bold)
 
-    private fun label(t: String, size: Float, color: Int, bold: Boolean = false) = TextView(this).apply {
-        text = t; textSize = size; setTextColor(color)
-        if (bold) typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
-    }
+    private fun go(c: Class<*>) = startActivity(Intent(this, c))
 
-    private fun stat(name: String): Pair<LinearLayout, TextView> {
-        val v = label("0", 22f, fg, true).apply { gravity = Gravity.CENTER }
-        val n = label(name, 12f, sub).apply { gravity = Gravity.CENTER }
-        val box = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER
-            layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
-            addView(v); addView(n)
+    private fun tile(res: Int, tint: Int, sub: String, onClick: () -> Unit): Pair<LinearLayout, TextView> {
+        val v = label("—", 16f, fg, true)
+        val box = Ui.card(this, 12).apply {
+            layoutParams = LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = dp(5); marginEnd = dp(5) }
+            addView(Ui.icon(this@MainActivity, res, tint, 18))
+            addView(v.apply { setPadding(0, dp(6), 0, dp(2)) })
+            addView(label(sub, 11f, this@MainActivity.sub))
+            setOnClickListener { onClick() }
         }
         return box to v
     }
 
     private fun buildUi(): View {
+        val frame = FrameLayout(this).apply { setBackgroundColor(bg) }
+        frame.addView(BlobView(this).apply { layoutParams = FrameLayout.LayoutParams(-1, dp(460)) })
+
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(16), dp(16), dp(16), dp(24))
+            setPadding(dp(22), dp(18), dp(22), dp(110))
         }
 
         // header
-        val header = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
-        }
-        header.addView(label("LifeTrack", 24f, fg, true).apply {
-            layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
+        val header = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        header.addView(View(this).apply { layoutParams = LinearLayout.LayoutParams(dp(44), dp(44)) })
+        header.addView(label("LifeTrack", 18f, fg, true).apply {
+            gravity = Gravity.CENTER; layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
         })
-        header.addView(label("🍛", 24f, fg).apply {
-            setPadding(dp(12), dp(4), dp(4), dp(4))
-            setOnClickListener { startActivity(Intent(this@MainActivity, FoodActivity::class.java)) }
-        })
-        header.addView(label("⚙", 26f, sub).apply {
-            setPadding(dp(12), dp(4), dp(4), dp(4))
+        header.addView(FrameLayout(this).apply {
+            layoutParams = LinearLayout.LayoutParams(dp(44), dp(44))
+            contentDescription = L.t("සැකසුම්", "Settings")
+            isClickable = true
             setOnClickListener { openSettings() }
+            addView(android.widget.ImageView(this@MainActivity).apply {
+                setImageResource(R.drawable.ic_settings); setColorFilter(fg, android.graphics.PorterDuff.Mode.SRC_IN)
+                layoutParams = FrameLayout.LayoutParams(dp(22), dp(22), Gravity.CENTER)
+            })
         })
         root.addView(header)
 
-        // ring
-        ring = RingView(this).apply { layoutParams = LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(12) } }
-        root.addView(ring)
+        // title
+        root.addView(label(L.t("අද දවස", "Today"), 22f, fg, true).apply { setPadding(0, dp(14), 0, 0) })
+        dayText = label("", 12f, sub).apply { setPadding(0, dp(2), 0, dp(14)) }
+        root.addView(dayText)
 
-        // stats
-        val stats = cardBox().apply { orientation = LinearLayout.HORIZONTAL }
-        val (b1, t1) = stat(L.t("කි.මී.", "km")); kmText = t1
-        val (b2, t2) = stat(L.t("කැලරි (ඇවිදීම)", "kcal walking")); kcalText = t2
-        val (b3, t3) = stat(L.t("ඇවිදපු විනාඩි", "walk minutes")); minText = t3
-        stats.addView(b1); stats.addView(b2); stats.addView(b3)
-        root.addView(stats)
-
-        // today's food summary (tap to open the food diary)
-        foodText = label("", 15f, fg).apply {
-            setPadding(dp(16), dp(14), dp(16), dp(14))
-            background = GradientDrawable().apply { setColor(card); cornerRadius = dp(18).toFloat() }
-            layoutParams = LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(12) }
-            setOnClickListener { startActivity(Intent(this@MainActivity, FoodActivity::class.java)) }
+        // glass card with today's steps and the heart line
+        val glass = FrameLayout(this).apply {
+            background = GradientDrawable().apply {
+                setColor(Color.argb(150, 39, 44, 58)); cornerRadius = dp(22).toFloat()
+                setStroke(dp(1), Color.argb(42, 255, 255, 255))
+            }
+            layoutParams = LinearLayout.LayoutParams(-1, dp(220))
+            clipToOutline = true
+            setOnClickListener { go(InsightsActivity::class.java) }
         }
-        root.addView(foodText)
-
-        // medical reports
-        root.addView(label(L.t("🩺  වෛද්‍ය වාර්තා   ›", "🩺  Medical reports   ›"), 15f, fg).apply {
-            setPadding(dp(16), dp(14), dp(16), dp(14))
-            background = GradientDrawable().apply { setColor(card); cornerRadius = dp(18).toFloat() }
-            layoutParams = LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(12) }
-            setOnClickListener { startActivity(Intent(this@MainActivity, ReportsActivity::class.java)) }
+        val inner = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(22), dp(20), dp(22), 0)
+        }
+        val topRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        topRow.addView(label(L.t("අද පියවර", "TODAY"), 12f, Color.argb(190, 236, 236, 242)).apply {
+            letterSpacing = 0.15f; layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
         })
+        topRow.addView(label("STEPS", 13f, fg, true).apply { letterSpacing = 0.1f })
+        inner.addView(topRow)
+        stepsText = label("0", 40f, fg, true).apply { setPadding(0, dp(16), 0, 0); letterSpacing = 0.03f }
+        inner.addView(stepsText)
+        goalText = label("", 12f, Color.argb(190, 236, 236, 242))
+        inner.addView(goalText)
+        glass.addView(inner)
+        ecg = EcgView(this).apply { layoutParams = FrameLayout.LayoutParams(-1, dp(78), Gravity.BOTTOM).apply { bottomMargin = dp(4) } }
+        glass.addView(ecg)
+        root.addView(glass)
 
-        // analysis
-        root.addView(label(L.t("📊  විශ්ලේෂණ  (කැලරි · සීනි · සාරාංශය · බර)   ›", "📊  Analysis  (calories · sugar · summary · weight)   ›"), 15f, fg).apply {
-            setPadding(dp(16), dp(14), dp(16), dp(14))
-            background = GradientDrawable().apply { setColor(card); cornerRadius = dp(18).toFloat() }
-            layoutParams = LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(12) }
-            setOnClickListener { startActivity(Intent(this@MainActivity, InsightsActivity::class.java)) }
-        })
+        // three small tiles
+        val tiles = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutParams = LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(14); marginStart = -dp(5); marginEnd = -dp(5) }
+        }
+        val (t1, v1) = tile(R.drawable.ic_food, Ui.PEACH, L.t("කාපු kcal", "kcal eaten")) { go(FoodActivity::class.java) }; tileFood = v1
+        val (t2, v2) = tile(R.drawable.ic_moon, Ui.VIOLET, L.t("ඊයේ නින්ද", "last night")) { go(SleepActivity::class.java) }; tileSleep = v2
+        val (t3, v3) = tile(R.drawable.ic_doc, Ui.GREEN, L.t("අලුත් වාර්තාව", "latest report")) { go(ReportsActivity::class.java) }; tileReport = v3
+        tiles.addView(t1); tiles.addView(t2); tiles.addView(t3)
+        root.addView(tiles)
 
-        // status / warnings
-        status = label("", 14f, amber).apply {
+        // warnings (permission, battery)
+        status = label("", 13f, amber).apply {
             setPadding(dp(14), dp(12), dp(14), dp(12))
-            background = GradientDrawable().apply { setColor(Color.parseColor("#2A2418")); cornerRadius = dp(14).toFloat() }
-            layoutParams = LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(12) }
+            background = Ui.round(Color.argb(26, 255, 183, 77), 16, this@MainActivity, 1, Color.argb(77, 255, 183, 77))
+            layoutParams = LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(14) }
             visibility = View.GONE
         }
         root.addView(status)
 
-        // last 7 days
-        val week = cardBox()
-        week.addView(label(L.t("පසුගිය දවස් 7", "Last 7 days"), 16f, fg, true))
-        chart = BarChartView(this).apply { layoutParams = LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) } }
-        week.addView(chart)
-        weekText = label("", 13f, sub).apply { setPadding(0, dp(8), 0, 0) }
-        week.addView(weekText)
-        root.addView(week)
+        // today's food
+        val fh = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.BOTTOM
+            layoutParams = LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(22) }
+        }
+        fh.addView(label(L.t("අද කාපු කෑම", "Eaten today"), 18f, fg, true).apply { layoutParams = LinearLayout.LayoutParams(0, -2, 1f) })
+        fh.addView(label(L.t("+ එකතු කරන්න", "+ Add"), 13f, Ui.PEACH).apply {
+            setPadding(dp(8), dp(8), 0, dp(2)); setOnClickListener { go(FoodActivity::class.java) }
+        })
+        root.addView(fh)
+        foodList = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        root.addView(foodList)
 
-        // history
-        val hist = cardBox()
-        hist.addView(label(L.t("ඉතිහාසය (දවස් 30)", "History (30 days)"), 16f, fg, true))
-        history = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        hist.addView(history)
-        root.addView(hist)
-
-        root.addView(label("Eranda Salitha · Sri Lanka", 12f, Color.parseColor("#546E7A")).apply {
+        root.addView(label("LifeTrack · Eranda Salitha · Sri Lanka", 11f, sub).apply {
             gravity = Gravity.CENTER
-            layoutParams = LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(18) }
+            layoutParams = LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(22) }
         })
 
-        return ScrollView(this).apply {
-            setBackgroundColor(bg)
+        frame.addView(ScrollView(this).apply {
             isFillViewport = true
+            isVerticalScrollBarEnabled = false
             addView(root)
+            layoutParams = FrameLayout.LayoutParams(-1, -1)
+        })
+        frame.addView(Ui.bottomNav(this, Ui.Tab.HOME))
+        return frame
+    }
+
+    /** Step numbers only (called on every step). */
+    private fun showSteps() {
+        if (!::stepsText.isInitialized) return
+        val steps = StepStore.today(this)
+        val goal = StepStore.goal(this)
+        ecg.onSteps(steps)
+        stepAnim?.cancel()
+        val from = shownSteps
+        stepAnim = ValueAnimator.ofInt(from, steps).apply {
+            duration = if (steps - from > 50) 700 else 250
+            addUpdateListener { stepsText.text = StepStore.fmt(it.animatedValue as Int) }
+            start()
         }
+        shownSteps = steps
+        goalText.text = L.t("ඉලක්කය ", "Goal ") + StepStore.fmt(goal) + "  ·  " +
+            String.format(Locale.US, "%.1f", StepStore.km(this, steps)) + L.t(" කි.මී.", " km") + "  ·  " +
+            "${Math.round(StepStore.kcal(this, steps))} kcal"
+        val pct = if (goal > 0) steps * 100 / goal else 0
+        dayText.text = if (pct >= 100) L.t("ඉලක්කය සම්පූර්ණයි!", "Goal reached!") else L.t("ඉලක්කයෙන් $pct% ක් ඉවරයි", "$pct% of your goal")
     }
 
     private fun refresh() {
-        if (!::ring.isInitialized) return
+        if (!::stepsText.isInitialized) return
         val today = LocalDate.now()
-        val goal = StepStore.goal(this)
-        val steps = StepStore.steps(this, today)
+        showSteps()
 
-        ring.setData(steps, goal)
-        kmText.text = String.format(Locale.US, "%.2f", StepStore.km(this, steps))
-        kcalText.text = String.format(Locale.US, "%.0f", StepStore.kcal(this, steps))
-        minText.text = (steps / 100).toString()
+        val entries = FoodStore.entries(this, today)
+        val ft = FoodStore.totals(entries)
+        tileFood.text = StepStore.fmt(Math.round(ft[0]).toInt())
+        val night = SleepStore.get(this, today)
+        tileSleep.text = night?.let { SleepStore.short(it.minutes) } ?: "—"
+        val lastRep = ReportStore.reports(this).lastOrNull()
+        tileReport.text = lastRep?.date?.let {
+            try { LocalDate.parse(it).format(DateTimeFormatter.ofPattern("d MMM", Locale.US)) } catch (e: Exception) { it }
+        } ?: "—"
 
-        val ft = FoodStore.totals(FoodStore.entries(this, today))
-        foodText.text = L.t("🍛  අද කෑම:  ", "🍛  Food today:  ") + "${StepStore.fmt(Math.round(ft[0]).toInt())} kcal   ·   " +
-            L.t("ප්‍රෝටීන්", "Protein") + " ${Math.round(ft[1])}g   ·   " + L.t("සීනි", "Sugar") + " ${Math.round(ft[4])}g   ›"
+        // food list: newest 4
+        foodList.removeAllViews()
+        if (entries.isEmpty()) {
+            foodList.addView(label(L.t("තාම කිසිම දෙයක් දාලා නැහැ.", "Nothing added yet."), 13f, sub).apply { setPadding(0, dp(12), 0, 0) })
+        }
+        val tints = intArrayOf(Ui.ORANGE, Ui.PEACH, Ui.GREEN, Ui.VIOLET)
+        entries.takeLast(4).reversed().forEachIndexed { i, e ->
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+                setPadding(0, dp(12), 0, 0)
+                setOnClickListener { go(FoodActivity::class.java) }
+            }
+            row.addView(Ui.iconBox(this, R.drawable.ic_food, tints[i % tints.size]))
+            val mid = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(dp(14), 0, dp(8), 0)
+                layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
+            }
+            mid.addView(label(e.show(), 15f, fg, true))
+            val amount = if (e.per100) "${Math.round(e.qty * 100)} ${e.unit}" else "× ${e.qty}"
+            mid.addView(label((if (e.time.isNotEmpty()) e.time + "  ·  " else "") + amount, 12f, sub))
+            row.addView(mid)
+            val right = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.END }
+            right.addView(label("${Math.round(e.kcal * e.qty)}", 15f, fg, true).apply { gravity = Gravity.END })
+            right.addView(label("kcal", 11f, sub).apply { gravity = Gravity.END })
+            row.addView(right)
+            foodList.addView(row)
+        }
 
-        // status line
+        // warnings
         when {
             !StepService.hasPermission(this) -> showStatus(
                 L.t("⚠ පියවර ගණන් වෙන්නේ නැහැ. මෙතන ඔබලා \"Physical activity\" permission එක Allow කරන්න.", "⚠ Steps are not being counted. Tap here and allow \"Physical activity\" permission.")
@@ -256,42 +348,6 @@ class MainActivity : Activity() {
             }
             else -> status.visibility = View.GONE
         }
-
-        // last 7 days
-        val vals = IntArray(7)
-        val labels = Array(7) { "" }
-        var reached = 0
-        for (i in 0 until 7) {
-            val day = today.minusDays((6 - i).toLong())
-            vals[i] = StepStore.steps(this, day)
-            labels[i] = if (L.en) day.dayOfWeek.getDisplayName(TextStyle.SHORT, Locale.US) else SI_DAYS[day.dayOfWeek.value - 1]
-            if (vals[i] >= goal) reached++
-        }
-        chart.set(vals, labels, goal)
-        val total = vals.sum()
-        weekText.text = L.t("මුළු", "Total") + " ${StepStore.fmt(total)}  ·  " + L.t("සාමාන්‍ය", "Average") + " ${StepStore.fmt(total / 7)}/" + L.t("දවසට", "day") + "  ·  " + L.t("ඉලක්කයට ආපු", "Goal reached") + " $reached/7"
-
-        // history list
-        history.removeAllViews()
-        val f = if (L.en) DateTimeFormatter.ofPattern("EEE, MMM d", Locale.US) else DateTimeFormatter.ofPattern("yyyy-MM-dd", Locale.US)
-        var any = false
-        for (i in 0 until 30) {
-            val day = today.minusDays(i.toLong())
-            val s = StepStore.steps(this, day)
-            if (s == 0 && i != 0) continue
-            any = true
-            val row = LinearLayout(this).apply {
-                orientation = LinearLayout.HORIZONTAL
-                setPadding(0, dp(9), 0, dp(9))
-            }
-            row.addView(label(if (i == 0) L.t("අද", "Today") else day.format(f), 14f, fg).apply {
-                layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
-            })
-            val done = s >= goal
-            row.addView(label(StepStore.fmt(s) + if (done) "  ✓" else "", 14f, if (done) green else sub, done))
-            history.addView(row)
-        }
-        if (!any) history.addView(label(L.t("තාම පියවර නැහැ.", "No steps yet."), 14f, sub))
     }
 
     private fun showStatus(msg: String, click: (() -> Unit)?) {
@@ -302,66 +358,5 @@ class MainActivity : Activity() {
 
     // ---------- settings ----------
 
-    private fun numberField(box: LinearLayout, title: String, value: Int): EditText {
-        box.addView(label(title, 13f, sub).apply { setPadding(0, dp(10), 0, 0) })
-        val e = EditText(this).apply {
-            inputType = InputType.TYPE_CLASS_NUMBER
-            setText(value.toString())
-            setTextColor(fg)
-        }
-        box.addView(e)
-        return e
-    }
-
-    private fun openSettings() {
-        val box = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(22), dp(6), dp(22), 0)
-        }
-        val g = numberField(box, L.t("දවසේ ඉලක්කය (පියවර)", "Daily goal (steps)"), StepStore.goal(this))
-        val h = numberField(box, L.t("උස (cm)", "Height (cm)"), StepStore.heightCm(this))
-        val w = numberField(box, L.t("බර (kg)", "Weight (kg)"), StepStore.weightKg(this))
-        val a = numberField(box, L.t("වයස", "Age"), StepStore.age(this))
-        val maleBox = android.widget.CheckBox(this).apply {
-            text = L.t("පිරිමි", "Male"); setTextColor(fg); isChecked = StepStore.male(this@MainActivity)
-        }
-        box.addView(maleBox)
-        box.addView(label(L.t("භාෂාව / Language", "Language / භාෂාව"), 13f, sub).apply { setPadding(0, dp(14), 0, 0) })
-        val langGroup = android.widget.RadioGroup(this).apply { orientation = android.widget.RadioGroup.HORIZONTAL }
-        val siBtn = android.widget.RadioButton(this).apply { text = "සිංහල"; setTextColor(fg); id = View.generateViewId() }
-        val enBtn = android.widget.RadioButton(this).apply { text = "English"; setTextColor(fg); id = View.generateViewId() }
-        langGroup.addView(siBtn); langGroup.addView(enBtn)
-        langGroup.check(if (L.en) enBtn.id else siBtn.id)
-        box.addView(langGroup)
-
-        AlertDialog.Builder(this)
-            .setTitle(L.t("සැකසුම් (Settings)", "Settings"))
-            .setView(box)
-            .setPositiveButton("Save") { _, _ ->
-                val goal = g.text.toString().toIntOrNull()?.coerceIn(500, 100_000) ?: StepStore.goal(this)
-                val height = h.text.toString().toIntOrNull()?.coerceIn(80, 250) ?: StepStore.heightCm(this)
-                val weight = w.text.toString().toIntOrNull()?.coerceIn(20, 250) ?: StepStore.weightKg(this)
-                val age = a.text.toString().toIntOrNull()?.coerceIn(10, 110) ?: StepStore.age(this)
-                val weightChanged = weight != StepStore.weightKg(this)
-                StepStore.prefs(this).edit()
-                    .putInt(StepStore.KEY_GOAL, goal)
-                    .putInt(StepStore.KEY_HEIGHT, height)
-                    .putInt(StepStore.KEY_WEIGHT, weight)
-                    .putInt(StepStore.KEY_AGE, age)
-                    .putBoolean(StepStore.KEY_MALE, maleBox.isChecked)
-                    .apply()
-                if (weightChanged) HealthStore.setWeight(this, LocalDate.now(), weight.toDouble())
-                val wantEn = langGroup.checkedRadioButtonId == enBtn.id
-                if (wantEn != L.en) {
-                    L.set(this, wantEn)
-                    Notifs.update(this)
-                    recreate()
-                    return@setPositiveButton
-                }
-                Notifs.update(this)
-                refresh()
-            }
-            .setNegativeButton(L.t("අවලංගු", "Cancel"), null)
-            .show()
-    }
+    private fun openSettings() = startActivity(Intent(this, SettingsActivity::class.java))
 }

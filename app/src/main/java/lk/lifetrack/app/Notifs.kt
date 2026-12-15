@@ -16,6 +16,11 @@ object Notifs {
     const val ID_PROGRESS = 1
     const val ID_GOAL = 2
 
+    /** Set while a GPS walk is being recorded. */
+    @Volatile var walking: String? = null
+    const val CH_SLEEP = "sleep_check"
+    const val ID_SLEEP = 3
+
     fun createChannels(c: Context) {
         val nm = c.getSystemService(NotificationManager::class.java)
         val live = NotificationChannel(CH_PROGRESS, L.t("Live පියවර", "Live steps"), NotificationManager.IMPORTANCE_LOW)
@@ -23,6 +28,9 @@ object Notifs {
         nm.createNotificationChannel(live)
         nm.createNotificationChannel(
             NotificationChannel(CH_GOAL, L.t("ඉලක්කයට ආවා", "Goal reached"), NotificationManager.IMPORTANCE_DEFAULT)
+        )
+        nm.createNotificationChannel(
+            NotificationChannel(CH_SLEEP, L.t("නින්ද", "Sleep"), NotificationManager.IMPORTANCE_DEFAULT)
         )
     }
 
@@ -38,7 +46,7 @@ object Notifs {
         val b = Notification.Builder(c, CH_PROGRESS)
             .setSmallIcon(R.drawable.ic_stat_steps)
             .setContentTitle(L.t("අද පියවර ${StepStore.fmt(steps)}", "${StepStore.fmt(steps)} steps today"))
-            .setContentText(L.t("ඉලක්කය ${StepStore.fmt(goal)} න් $pct%  ·  $km km", "$pct% of ${StepStore.fmt(goal)}  ·  $km km"))
+            .setContentText(walking ?: L.t("ඉලක්කය ${StepStore.fmt(goal)} න් $pct%  ·  $km km", "$pct% of ${StepStore.fmt(goal)}  ·  $km km"))
             .setProgress(goal, steps.coerceAtMost(goal), false)
             .setOngoing(true)
             .setOnlyAlertOnce(true)
@@ -77,6 +85,27 @@ object Notifs {
                 c.getSystemService(NotificationManager::class.java).notify(ID_GOAL, n)
             } catch (e: Exception) {
             }
+        }
+    }
+
+    /** Morning: "last night 22:40 - 05:50, is that right?" */
+    fun sleepCheck(c: Context, n: SleepStore.Night) {
+        L.load(c)
+        try {
+            createChannels(c)
+            val pi = PendingIntent.getActivity(
+                c, 3, Intent(c, SleepActivity::class.java),
+                PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+            )
+            val b = Notification.Builder(c, CH_SLEEP)
+                .setSmallIcon(R.drawable.ic_stat_steps)
+                .setContentTitle(L.t("🌙 ඊයේ රෑ නින්ද: ", "🌙 Last night: ") + SleepStore.duration(n.minutes))
+                .setContentText("${SleepStore.timeOf(n.start)} - ${SleepStore.timeOf(n.end)}  ·  " + L.t("හරිද බලන්න", "Tap to check"))
+                .setAutoCancel(true)
+                .setContentIntent(pi)
+                .build()
+            c.getSystemService(NotificationManager::class.java).notify(ID_SLEEP, b)
+        } catch (e: Exception) {
         }
     }
 }

@@ -35,13 +35,7 @@ class StepService : Service(), SensorEventListener {
         super.onCreate()
         Notifs.createChannels(this)
         val n = Notifs.progress(this, StepStore.today(this), StepStore.goal(this))
-        try {
-            if (Build.VERSION.SDK_INT >= 34) {
-                startForeground(Notifs.ID_PROGRESS, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_HEALTH)
-            } else {
-                startForeground(Notifs.ID_PROGRESS, n)
-            }
-        } catch (e: Exception) {
+        if (!goForeground(withLocation = true) && !goForeground(withLocation = false)) {
             stopSelf()
             return
         }
@@ -61,15 +55,46 @@ class StepService : Service(), SensorEventListener {
         // Step detector = fires on every single step, used for the live count
         manager.getDefaultSensor(Sensor.TYPE_STEP_DETECTOR)?.let {
             manager.registerListener(this, it, SensorManager.SENSOR_DELAY_FASTEST, 0)
+            hasDetector = true
         }
     }
 
     private var liveExtra = 0
     private var liveDay = ""
+    private var hasDetector = false
+    private var lastCounterToday = -1
+    private val walks by lazy { WalkTracker(this) }
+    private var walksStarted = false
 
-    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int = START_STICKY
+    /** Foreground notification. With location type only when the location permission is granted. */
+    private fun goForeground(withLocation: Boolean): Boolean {
+        val n = Notifs.progress(this, StepStore.today(this), StepStore.goal(this))
+        return try {
+            if (Build.VERSION.SDK_INT >= 34) {
+                var type = ServiceInfo.FOREGROUND_SERVICE_TYPE_HEALTH
+                if (withLocation) {
+                    if (checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED) return false
+                    type = type or ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION
+                }
+                startForeground(Notifs.ID_PROGRESS, n, type)
+            } else {
+                startForeground(Notifs.ID_PROGRESS, n)
+            }
+            true
+        } catch (e: Exception) {
+            false
+        }
+    }
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        // started again from the app (in front): now location may be allowed
+        goForeground(withLocation = true)
+        if (!walksStarted && sm != null) { walks.begin(); walksStarted = true }
+        return START_STICKY
+    }
 
     override fun onDestroy() {
+        if (walksStarted) walks.end()
         sm?.unregisterListener(this)
         handler.removeCallbacks(notifyRunnable)
         super.onDestroy()
@@ -81,12 +106,15 @@ class StepService : Service(), SensorEventListener {
         when (event.sensor.type) {
             Sensor.TYPE_STEP_COUNTER -> {
                 val today = StepStore.addRaw(this, event.values[0].toLong())
+                if (!hasDetector && lastCounterToday >= 0 && today > lastCounterToday) walks.onSteps(today - lastCounterToday)
+                lastCounterToday = today
                 liveExtra = 0
                 StepStore.setLive(this, today)
                 Notifs.checkGoal(this, today)
             }
             Sensor.TYPE_STEP_DETECTOR -> {
                 liveExtra++
+                walks.onSteps(1)
                 val live = StepStore.stored(this, day) + liveExtra
                 StepStore.setLive(this, live)
                 Notifs.checkGoal(this, live)
