@@ -602,8 +602,10 @@ class FoodActivity : Activity() {
             val shown = mutableListOf<FoodStore.Food>()
             fun fill(q: String) {
                 shown.clear()
-                val k = q.trim()
-                shown += foods.filter { k.isEmpty() || it.name.contains(k, true) || it.nameEn.contains(k, true) }
+                // hidden joining marks (ක්‍ර / ක්ර) are ignored so a word is found however it is typed
+                fun plain(s: String) = s.replace("\u200D", "").replace("\u200C", "")
+                val k = plain(q.trim())
+                shown += foods.filter { k.isEmpty() || plain(it.name).contains(k, true) || plain(it.nameEn).contains(k, true) }
                 lv.adapter = object : ArrayAdapter<String>(this, android.R.layout.simple_list_item_2, android.R.id.text1,
                     shown.map { it.show() }) {
                     override fun getView(position: Int, convertView: View?, parent: android.view.ViewGroup): View {
@@ -612,7 +614,10 @@ class FoodActivity : Activity() {
                         v.findViewById<TextView>(android.R.id.text1).apply { setTextColor(fg); textSize = 16f }
                         v.findViewById<TextView>(android.R.id.text2).apply {
                             setTextColor(sub)
-                            text = (if (f.per100) "100${f.unit} = ${Math.round(f.kcal)} kcal" else "${Math.round(f.kcal)} kcal") +
+                            // the other language's name too, so a food is easy to recognise
+                            val other = if (L.en) f.name else f.nameEn
+                            text = (if (other.isNotEmpty() && other != f.show()) "$other\n" else "") +
+                                (if (f.per100) "100${f.unit} = ${Math.round(f.kcal)} kcal" else "${Math.round(f.kcal)} kcal") +
                                 (if (f.gi.isNaN()) "" else "  ·  GI ${Math.round(f.gi)}")
                         }
                         return v

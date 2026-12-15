@@ -30,7 +30,8 @@ class FoodTableActivity : Activity() {
     /** One table row on screen. food == null means a new row. */
     private inner class Row(
         val food: FoodStore.Food?,
-        val view: LinearLayout,
+        val view: LinearLayout,       // the numbers part (scrolls sideways)
+        val nameView: LinearLayout,   // the name part (stays fixed on the left)
         val name: EditText,
         val unit: TextView,
         val nums: List<EditText>   // kcal, protein, carbs, fat, sugar, fibre, GI, g in one piece
@@ -43,7 +44,8 @@ class FoodTableActivity : Activity() {
     private val rowsById = HashMap<Long, Row>()
     private val newRows = mutableListOf<Row>()
     private val deletedIds = HashSet<Long>()
-    private lateinit var table: LinearLayout
+    private lateinit var table: LinearLayout     // numbers columns, scroll sideways
+    private lateinit var nameCol: LinearLayout   // name column, stays in place
     private lateinit var moreBox: LinearLayout
     private lateinit var countText: TextView
     private var query = ""
@@ -56,7 +58,11 @@ class FoodTableActivity : Activity() {
     private val wNum = 70
     private val wDel = 44
 
-    companion object { private const val PAGE = 60 }
+    companion object {
+        private const val PAGE = 60
+        private const val ROW_H = 62    // dp; both halves of a row use it so they line up
+        private const val HEAD_H = 30
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -100,7 +106,7 @@ class FoodTableActivity : Activity() {
 
         // search: with a long list, find a food by Sinhala or English name
         val search = EditText(this).apply {
-            hint = t("🔍 කෑමක් හොයන්න", "🔍 Search a food")
+            hint = t("🔍 කෑමක් හොයන්න (සිංහල හෝ English නමින්)", "🔍 Search a food (Sinhala or English name)")
             textSize = 15f
             setTextColor(Ui.FG)
             setHintTextColor(Ui.SUB)
@@ -123,14 +129,22 @@ class FoodTableActivity : Activity() {
         countText = Ui.text(this, "", 12f, Ui.SUB).apply { setPadding(dp(2), 0, 0, dp(8)) }
         col.addView(countText)
 
+        // the name column stays on the left; only the number columns scroll sideways
+        nameCol = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         table = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         val hs = HorizontalScrollView(this).apply {
             isHorizontalScrollBarEnabled = false
+            addView(table)
+            layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
+        }
+        val grid = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
             background = Ui.round(Ui.CARD, 16, this@FoodTableActivity)
             setPadding(dp(6), dp(6), dp(6), dp(6))
-            addView(table)
+            addView(nameCol)
+            addView(hs)
         }
-        col.addView(hs)
+        col.addView(grid)
 
         moreBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         col.addView(moreBox)
@@ -141,6 +155,7 @@ class FoodTableActivity : Activity() {
         col.addView(Ui.outlineButton(this, t("+ අලුත් පේළියක්", "+ New row")) {
             val r = makeRow(null)
             newRows += r
+            nameCol.addView(r.nameView)
             table.addView(r.view)
             countRows()
             r.name.requestFocus()
@@ -156,12 +171,15 @@ class FoodTableActivity : Activity() {
         }
     }
 
-    private fun key(s: String) = s.trim().lowercase().replace(Regex("\\s+"), " ")
+    /** For search: small letters, single spaces, and no hidden joining marks (ක්‍ර / ක්ර type the same). */
+    private fun key(s: String) = s.trim().lowercase().replace("\u200D", "").replace("\u200C", "").replace(Regex("\\s+"), " ")
 
     /** Show the rows that match the search (only the first [limit]), then the new rows. */
     private fun render() {
         table.removeAllViews()
+        nameCol.removeAllViews()
         table.addView(headerRow())
+        nameCol.addView(headerName())
         val q = key(query)
         val matches = allFoods.filter {
             it.id !in deletedIds && (q.isEmpty() || key(it.name).contains(q) || key(it.nameEn).contains(q) ||
@@ -169,9 +187,10 @@ class FoodTableActivity : Activity() {
         }
         for (f in matches.take(limit)) {
             val r = rowsById.getOrPut(f.id) { makeRow(f) }
+            nameCol.addView(r.nameView)
             table.addView(r.view)
         }
-        for (r in newRows) table.addView(r.view)
+        for (r in newRows) { nameCol.addView(r.nameView); table.addView(r.view) }
 
         moreBox.removeAllViews()
         val rest = matches.size - limit
@@ -191,13 +210,18 @@ class FoodTableActivity : Activity() {
 
     private fun cellBg(): GradientDrawable = Ui.round(Ui.CARD2, 8, this)
 
+    private fun headerName(): View = Ui.text(this, t("කෑමේ නම", "Food name"), 11f, Ui.SUB, true).apply {
+        gravity = Gravity.CENTER
+        layoutParams = LinearLayout.LayoutParams(dp(wName), dp(HEAD_H)).apply { marginEnd = dp(4) }
+    }
+
     private fun headerRow(): View {
-        val r = LinearLayout(this).apply { setPadding(0, dp(2), 0, dp(6)) }
+        val r = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
+        r.layoutParams = LinearLayout.LayoutParams(-2, dp(HEAD_H))
         fun h(s: String, w: Int) = r.addView(Ui.text(this, s, 11f, Ui.SUB, true).apply {
             gravity = Gravity.CENTER
             layoutParams = LinearLayout.LayoutParams(dp(w), -2).apply { marginEnd = dp(4) }
         })
-        h(t("කෑමේ නම", "Food name"), wName)
         h(t("ඒකකය", "Unit"), wUnit)
         h("kcal", wNum)
         h(t("ප්‍රෝටීන් g", "Protein g"), wNum)
@@ -243,7 +267,7 @@ class FoodTableActivity : Activity() {
     private fun makeRow(f: FoodStore.Food?): Row {
         val v = LinearLayout(this).apply {
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(0, dp(3), 0, dp(3))
+            layoutParams = LinearLayout.LayoutParams(-2, dp(ROW_H))
         }
         var row: Row? = null
         val changed = { row?.changed = true; dirty = true; countRows() }
@@ -266,8 +290,23 @@ class FoodTableActivity : Activity() {
             gravity = Gravity.CENTER
             layoutParams = LinearLayout.LayoutParams(dp(wDel), dp(42))
         }
-        v.addView(name); v.addView(unit); nums.forEach { v.addView(it) }; v.addView(del)
-        val r = Row(f, v, name, unit, nums)
+        v.addView(unit); nums.forEach { v.addView(it) }; v.addView(del)
+        // name part: Sinhala name to type in, English name under it (helps to search and read)
+        name.layoutParams = LinearLayout.LayoutParams(dp(wName), dp(38))
+        val en = Ui.text(this, f?.nameEn ?: "", 11f, Ui.SUB).apply {
+            setSingleLine()
+            ellipsize = android.text.TextUtils.TruncateAt.END
+            setPadding(dp(8), dp(1), dp(4), 0)
+            layoutParams = LinearLayout.LayoutParams(dp(wName), -2)
+            if (f?.nameEn.isNullOrEmpty()) visibility = View.GONE
+        }
+        val nv = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_VERTICAL
+            layoutParams = LinearLayout.LayoutParams(dp(wName), dp(ROW_H)).apply { marginEnd = dp(4) }
+            addView(name); addView(en)
+        }
+        val r = Row(f, v, nv, name, unit, nums)
         row = r
         if (f != null && !f.per100) {
             // very old per-serving food: show it, but say so
@@ -294,6 +333,7 @@ class FoodTableActivity : Activity() {
     private fun removeRow(r: Row) {
         if (r.food != null) deletedIds += r.food.id else newRows.remove(r)
         table.removeView(r.view)
+        nameCol.removeView(r.nameView)
         dirty = true
         countRows()
     }
@@ -313,7 +353,7 @@ class FoodTableActivity : Activity() {
         // a row with numbers but no name
         val noName = built.firstOrNull { it.food?.packaged != true && it.name.text.isBlank() && it.nums.any { n -> n.text.isNotBlank() } }
         if (noName != null) {
-            if (noName.view.parent == null) { query = ""; render() }
+            if (noName.nameView.parent == null) { query = ""; render() }
             noName.name.error = t("නම දාන්න", "Enter a name")
             noName.name.requestFocus()
             return false
