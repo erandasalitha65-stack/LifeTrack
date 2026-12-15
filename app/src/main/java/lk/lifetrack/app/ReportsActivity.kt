@@ -81,6 +81,7 @@ class ReportsActivity : Activity() {
         val header = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
         header.addView(Ui.back(this))
         header.addView(label(L.t("වෛද්‍ය වාර්තා", "Medical reports"), 22f, fg, true).apply { layoutParams = LinearLayout.LayoutParams(0, -2, 1f) })
+        header.addView(Ui.outlineButton(this, "📄 PDF") { PdfReport.ask(this) })
         header.addView(label("📋", 22f, fg).apply {
             setPadding(dp(12), dp(4), dp(4), dp(4)); setOnClickListener { testsDialog() }
         })

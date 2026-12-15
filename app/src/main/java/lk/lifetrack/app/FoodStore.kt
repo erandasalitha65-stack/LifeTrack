@@ -95,9 +95,10 @@ object FoodStore {
         val p = StepStore.prefs(c)
         val js = p.getString(KEY_FOODS, null)
         if (js == null) {
-            val list = defaults(1L)
+            // version 3: no ready-made foods; the user fills the food table
+            val list = mutableListOf<Food>()
             saveFoods(c, list)
-            p.edit().putInt(KEY_VERSION, 2).apply()
+            p.edit().putInt(KEY_VERSION, 3).apply()
             return list
         }
         val arr = JSONArray(js)
@@ -128,6 +129,14 @@ object FoodStore {
             out += defaults(nextId(out).coerceAtLeast(OLD_DEFAULTS + 1))
             saveFoods(c, out)
             p.edit().putInt(KEY_VERSION, 2).apply()
+        }
+        // version 3: remove the ready-made estimates (the user asked to start the list from his own values).
+        // Foods the user made himself and label (packet) foods stay. Days already eaten keep their numbers.
+        if (p.getInt(KEY_VERSION, 1) < 3) {
+            val ready = defaults(0L).map { it.name }.toSet()
+            out.removeAll { !it.packaged && it.nameEn.isNotEmpty() && it.name in ready }
+            saveFoods(c, out)
+            p.edit().putInt(KEY_VERSION, 3).apply()
         }
         return out
     }
@@ -202,6 +211,34 @@ object FoodStore {
         val list = entries(c, d)
         list += Entry(f.name, f.kcal, f.protein, f.carbs, f.fat, f.sugar, qty, f.per100, f.unit, nowTime(), packId, f.extras, f.nameEn)
         saveEntries(c, d, list)
+    }
+
+    // ---------- favourites: one tap adds the food with its usual amount ----------
+
+    /** amount = g / ml for per-100 foods, or servings for old per-serving foods. */
+    class Fav(val foodId: Long, var amount: Double)
+
+    private const val KEY_FAVS = "favs_json"
+
+    fun favs(c: Context): MutableList<Fav> {
+        val js = StepStore.prefs(c).getString(KEY_FAVS, null) ?: return mutableListOf()
+        val a = JSONArray(js)
+        return (0 until a.length()).map { i -> a.getJSONObject(i).let { Fav(it.getLong("f"), it.getDouble("a")) } }.toMutableList()
+    }
+
+    fun saveFavs(c: Context, list: List<Fav>) {
+        val a = JSONArray()
+        for (f in list) a.put(JSONObject().put("f", f.foodId).put("a", f.amount))
+        StepStore.prefs(c).edit().putString(KEY_FAVS, a.toString()).apply()
+    }
+
+    /** Add a favourite; the same food with the same amount is not added twice. */
+    fun addFav(c: Context, foodId: Long, amount: Double): Boolean {
+        val list = favs(c)
+        if (list.any { it.foodId == foodId && Math.abs(it.amount - amount) < 0.01 }) return false
+        list += Fav(foodId, amount)
+        saveFavs(c, list)
+        return true
     }
 
     // ---------- packets ----------

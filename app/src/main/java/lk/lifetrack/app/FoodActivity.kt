@@ -138,9 +138,6 @@ class FoodActivity : Activity() {
         header.addView(label(t("ආහාර සටහන", "Food diary"), 22f, fg, true).apply {
             layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
         })
-        header.addView(label("📋", 22f, fg).apply {
-            setPadding(dp(12), dp(4), dp(4), dp(4)); setOnClickListener { libraryDialog() }
-        })
         root.addView(header)
 
         // date row
@@ -195,13 +192,19 @@ class FoodActivity : Activity() {
         })
         root.addView(totals)
 
-        val (wCard, wUpdate) = WaterStore.card(this, { day })
-        wCard.layoutParams = LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(12) }
-        root.addView(wCard)
-        waterUpdate = wUpdate
+        // favourites
+        val favCard = cardBox()
+        val fh = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
+        fh.addView(label(t("⭐ ප්‍රියතම කෑම", "⭐ Favourites"), 16f, fg, true).apply { layoutParams = LinearLayout.LayoutParams(0, -2, 1f) })
+        fh.addView(label(t("+ එකතු කරන්න", "+ Add"), 13f, accent, true).apply {
+            setPadding(dp(8), dp(6), 0, dp(6)); setOnClickListener { newFav() }
+        })
+        favCard.addView(fh)
+        favBox = FlowLayout(this).apply { setPadding(0, dp(8), 0, 0) }
+        favCard.addView(favBox)
+        root.addView(favCard)
 
-        root.addView(bigButton(t("+  කෑමක් එකතු කරන්න", "+  Add food"), true) { pickFood() })
-        root.addView(bigButton(t("🏷  පැකට් එකක් (ලේබලයේ ඡායාරූපයෙන්)", "🏷  Add a packet (photo of label)"), false) { startLabelPhoto("") })
+        root.addView(bigButton(t("+  කෑමක් එකතු කරන්න", "+  Add food"), true) { addSheet(false) })
 
         // my packets
         packsCard = cardBox()
@@ -231,6 +234,7 @@ class FoodActivity : Activity() {
         if (e.per100) "${num(r1(e.qty * 100))} ${e.unit}" else "× ${num(e.qty)}"
 
     private var waterUpdate: () -> Unit = {}
+    private lateinit var favBox: FlowLayout
 
     private fun refresh() {
         val today = LocalDate.now()
@@ -246,6 +250,7 @@ class FoodActivity : Activity() {
         for (i in 0 until 4) macroTexts[i].text = "${Math.round(tt[i + 1])} g"
 
         showPacks()
+        showFavs()
 
         listBox.removeAllViews()
         if (list.isEmpty()) {
@@ -386,7 +391,7 @@ class FoodActivity : Activity() {
 
     // ---------- adding food ----------
 
-    private fun pickFood() {
+    private fun pickFood(onPicked: ((FoodStore.Food) -> Unit)? = null) {
         val foods = FoodStore.foods(this).filter { !it.packaged }
         val shown = mutableListOf<FoodStore.Food>()
         val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(16), dp(8), dp(16), 0) }
@@ -402,7 +407,7 @@ class FoodActivity : Activity() {
             shown.clear()
             val s = q.trim()
             shown += foods.filter { s.isEmpty() || it.name.contains(s, true) || it.nameEn.contains(s, true) }
-            val names = mutableListOf(t("➕  අලුත් කෑමක් හදන්න", "➕  Create a new food"))
+            val names = mutableListOf(t("➕  අලුත් කෑමක් හදන්න", "➕  Create a new food"), t("📋  කෑම වගුව (ලැයිස්තුව හදන්න)", "📋  Food table (edit the list)"))
             names += shown.map { line(it) }
             lv.adapter = ArrayAdapter(this, android.R.layout.simple_list_item_1, names)
         }
@@ -420,7 +425,11 @@ class FoodActivity : Activity() {
             .create()
         lv.setOnItemClickListener { _, _, pos, _ ->
             dlg.dismiss()
-            if (pos == 0) editFood(null, false) { eat(it) } else eat(shown[pos - 1])
+            when (pos) {
+                0 -> editFood(null, false) { if (onPicked != null) onPicked(it) else eat(it) }
+                1 -> openTable()
+                else -> if (onPicked != null) onPicked(shown[pos - 2]) else eat(shown[pos - 2])
+            }
         }
         dlg.show()
     }
@@ -447,8 +456,16 @@ class FoodActivity : Activity() {
         val e = list[index]
         AlertDialog.Builder(this)
             .setTitle(e.show())
-            .setItems(arrayOf(t("ප්‍රමාණය වෙනස් කරන්න", "Change amount"), t("මකන්න", "Delete"))) { _, w ->
-                if (w == 0) {
+            .setItems(arrayOf(t("ප්‍රමාණය වෙනස් කරන්න", "Change amount"), t("මකන්න", "Delete"),
+                t("⭐ මේ ප්‍රමාණයෙන් ප්‍රියතම වලට දාන්න", "⭐ Add to favourites with this amount"))) { _, w ->
+                if (w == 2) {
+                    val f = FoodStore.foods(this).firstOrNull { it.name == e.name }
+                    if (f == null) info(t("මේ කෑම දැන් කෑම ලැයිස්තුවේ නැහැ.", "This food is no longer in your food list."))
+                    else {
+                        FoodStore.addFav(this, f.id, if (e.per100) r1(e.qty * 100) else e.qty)
+                        refresh()
+                    }
+                } else if (w == 0) {
                     if (e.per100) {
                         typeAmount(e.show(), e.unit, e.qty * 100, null) { a ->
                             if (e.packId >= 0) FoodStore.changeLeft(this, e.packId, e.qty * 100 - a)
@@ -470,6 +487,204 @@ class FoodActivity : Activity() {
             }
             .setNegativeButton(t("අවලංගු", "Cancel"), null)
             .show()
+    }
+
+    // ---------- favourites ----------
+
+    private fun favText(f: FoodStore.Food, amount: Double): String =
+        if (f.per100) "${num(amount)} ${f.unit}  ·  ${Math.round(f.kcal * amount / 100)} kcal"
+        else "× ${num(amount)}  ·  ${Math.round(f.kcal * amount)} kcal"
+
+    private fun showFavs() {
+        favBox.removeAllViews()
+        val foods = FoodStore.foods(this).associateBy { it.id }
+        val favs = FoodStore.favs(this).filter { foods.containsKey(it.foodId) }
+        if (favs.isEmpty()) {
+            favBox.addView(label(t("නිතර කන කෑම මෙතනට දාගන්න. එතකොට එක ඔබීමෙන් කාපු ලැයිස්තුවට වැටෙනවා.",
+                "Keep foods you often eat here. Then one tap adds them to what you ate."), 13f, sub))
+            return
+        }
+        for (fv in favs) {
+            val f = foods.getValue(fv.foodId)
+            val chip = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                background = GradientDrawable().apply { setColor(Ui.CARD2); cornerRadius = dp(14).toFloat() }
+                setPadding(dp(12), dp(8), dp(12), dp(8))
+                addView(label(f.show(), 14f, fg, true))
+                addView(label(favText(f, fv.amount), 11f, sub))
+                isClickable = true
+                setOnClickListener { v ->
+                    FoodStore.add(this@FoodActivity, day, f, if (f.per100) fv.amount / 100.0 else fv.amount)
+                    // small "pressed" flash so the tap is felt
+                    v.animate().scaleX(0.92f).scaleY(0.92f).setDuration(90).withEndAction {
+                        v.animate().scaleX(1f).scaleY(1f).setDuration(140).start()
+                    }.start()
+                    android.widget.Toast.makeText(this@FoodActivity,
+                        t("✓ ${f.show()} එකතු කළා", "✓ Added ${f.show()}"), android.widget.Toast.LENGTH_SHORT).show()
+                    refresh()
+                }
+                setOnLongClickListener { favOptions(fv, f); true }
+            }
+            favBox.addView(chip)
+        }
+    }
+
+    private fun favOptions(fv: FoodStore.Fav, f: FoodStore.Food) {
+        AlertDialog.Builder(this)
+            .setTitle(f.show())
+            .setItems(arrayOf(t("ප්‍රමාණය වෙනස් කරන්න", "Change amount"), t("ප්‍රියතම වලින් අයින් කරන්න", "Remove from favourites"))) { _, w ->
+                val all = FoodStore.favs(this)
+                val i = all.indexOfFirst { it.foodId == fv.foodId && Math.abs(it.amount - fv.amount) < 0.01 }
+                if (i < 0) return@setItems
+                if (w == 0) {
+                    typeAmount(f.show(), if (f.per100) f.unit else t("කොටස්", "servings"), fv.amount, null) { a ->
+                        all[i].amount = a; FoodStore.saveFavs(this, all); refresh()
+                    }
+                } else {
+                    all.removeAt(i); FoodStore.saveFavs(this, all); refresh()
+                }
+            }
+            .setNegativeButton(t("අවලංගු", "Cancel"), null)
+            .show()
+    }
+
+    private fun newFav() = addSheet(true)
+
+    // ---------- one window to add food: search → tap food → amount → add ----------
+
+    private fun pill(text: String, on: Boolean = false, click: () -> Unit) = label(text, 13f, if (on) Color.WHITE else fg, true).apply {
+        gravity = Gravity.CENTER
+        background = if (on) Ui.gradient(this@FoodActivity, 12) else GradientDrawable().apply { setColor(Ui.CARD2); cornerRadius = dp(12).toFloat() }
+        setPadding(dp(12), dp(8), dp(12), dp(8))
+        setOnClickListener { click() }
+    }
+
+    /** favMode = choose a usual amount for a favourite (nothing is eaten). */
+    private fun addSheet(favMode: Boolean) {
+        val holder = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(18), dp(6), dp(18), dp(4)) }
+        val dlg = AlertDialog.Builder(this)
+            .setTitle(if (favMode) t("⭐ ප්‍රියතම කෑමක්", "⭐ New favourite") else t("කෑමක් එකතු කරන්න", "Add food"))
+            .setView(holder)
+            .setNegativeButton(t("වසන්න", "Close"), null)
+            .create()
+        lateinit var list: (String) -> Unit
+        lateinit var amount: (FoodStore.Food) -> Unit
+
+        list = { query ->
+            holder.removeAllViews()
+            val search = EditText(this).apply {
+                hint = t("🔍 කෑම සොයන්න", "🔍 Search food"); setTextColor(fg); setSingleLine(); setText(query)
+            }
+            holder.addView(search)
+            val tools = FlowLayout(this).apply { setPadding(0, dp(8), 0, dp(8)) }
+            tools.addView(pill(t("➕ අලුත් කෑමක්", "➕ New food")) {
+                editFood(null, false) { f -> amount(f) }
+            })
+            if (!favMode) tools.addView(pill(t("🏷 පැකට් ලේබලයෙන්", "🏷 From a label")) { dlg.dismiss(); startLabelPhoto("") })
+            tools.addView(pill(t("📋 කෑම වගුව", "📋 Food table")) { dlg.dismiss(); openTable() })
+            holder.addView(tools)
+            val foods = FoodStore.foods(this).filter { !it.packaged }
+            val lv = ListView(this).apply { layoutParams = LinearLayout.LayoutParams(-1, dp(340)); divider = null }
+            val empty = label(t("කෑම ලැයිස්තුව හිස්. \"📋 කෑම වගුව\" ඔබලා ඔයා කන කෑම සහ ඒවයේ ගණන් දාන්න.",
+                "Your food list is empty. Tap \"📋 Food table\" and add the foods you eat."), 13f, sub).apply { setPadding(0, dp(12), 0, dp(12)) }
+            holder.addView(if (foods.isEmpty()) empty else lv)
+            val shown = mutableListOf<FoodStore.Food>()
+            fun fill(q: String) {
+                shown.clear()
+                val k = q.trim()
+                shown += foods.filter { k.isEmpty() || it.name.contains(k, true) || it.nameEn.contains(k, true) }
+                lv.adapter = object : ArrayAdapter<String>(this, android.R.layout.simple_list_item_2, android.R.id.text1,
+                    shown.map { it.show() }) {
+                    override fun getView(position: Int, convertView: View?, parent: android.view.ViewGroup): View {
+                        val v = super.getView(position, convertView, parent)
+                        val f = shown[position]
+                        v.findViewById<TextView>(android.R.id.text1).apply { setTextColor(fg); textSize = 16f }
+                        v.findViewById<TextView>(android.R.id.text2).apply {
+                            setTextColor(sub)
+                            text = if (f.per100) "100${f.unit} = ${Math.round(f.kcal)} kcal" else "${Math.round(f.kcal)} kcal"
+                        }
+                        return v
+                    }
+                }
+            }
+            fill(query)
+            search.addTextChangedListener(object : TextWatcher {
+                override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+                override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+                override fun afterTextChanged(s: Editable?) { fill(s?.toString() ?: "") }
+            })
+            lv.setOnItemClickListener { _, _, pos, _ -> amount(shown[pos]) }
+        }
+
+        amount = { f ->
+            holder.removeAllViews()
+            val per = f.per100
+            val unit = if (per) f.unit else t("කොටස්", "servings")
+            holder.addView(label(t("‹ ආපහු", "‹ Back"), 14f, accent, true).apply {
+                setPadding(0, dp(6), 0, dp(10)); setOnClickListener { list("") }
+            })
+            holder.addView(label(f.show(), 18f, fg, true))
+            holder.addView(label(if (per) "100${f.unit} = ${Math.round(f.kcal)} kcal" else "1 = ${Math.round(f.kcal)} kcal", 12f, sub))
+
+            val amt = numberEdit("", unit).apply { textSize = 20f }
+            val live = label("", 13f, orange, true)
+            fun update() {
+                val a = amt.text.toString().toDoubleOrNull() ?: 0.0
+                val q = if (per) a / 100.0 else a
+                live.text = if (a > 0) "≈ ${Math.round(f.kcal * q)} kcal   ·   ${t("ප්‍රෝටීන්", "Protein")} ${Math.round(f.protein * q)}g   ·   ${t("සීනි", "Sugar")} ${Math.round(f.sugar * q)}g" else ""
+            }
+            // quick choices: own measures (tap again = one more), then round amounts
+            val chips = FlowLayout(this).apply { setPadding(0, dp(12), 0, dp(4)) }
+            var lastKey = ""; var count = 0
+            fun choose(key: String, one: Double) {
+                count = if (key == lastKey) count + 1 else 1
+                lastKey = key
+                amt.setText(num(r1(one * count)))
+                amt.setSelection(amt.text.length)
+            }
+            for (m in f.measures) {
+                chips.addView(pill("🥄 ${mName(m)} · ${num(m.amount)}${f.unit}") { choose("m" + m.name, m.amount) })
+            }
+            val presets = if (per) listOf(50.0, 100.0, 150.0, 200.0, 250.0) else listOf(0.5, 1.0, 1.5, 2.0)
+            for (v in presets) chips.addView(pill(if (per) "${num(v)}${f.unit}" else "× ${num(v)}") { lastKey = ""; amt.setText(num(v)); amt.setSelection(amt.text.length) })
+            holder.addView(chips)
+            if (per) holder.addView(label(t("🥄 මිනුම දෙපාරක් ඔබුවොත් දෙගුණයක් වෙනවා.", "🥄 Tap a measure twice for two."), 11f, sub))
+
+            val row = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL; setPadding(0, dp(10), 0, 0) }
+            row.addView(amt, LinearLayout.LayoutParams(0, -2, 1f))
+            row.addView(label(unit, 16f, sub).apply { setPadding(dp(8), 0, 0, 0) })
+            holder.addView(row)
+            holder.addView(live)
+            amt.addTextChangedListener(object : TextWatcher {
+                override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+                override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+                override fun afterTextChanged(s: Editable?) { amt.error = null; update() }
+            })
+            // start with the usual amount if there is one
+            FoodStore.favs(this).firstOrNull { it.foodId == f.id }?.let { amt.setText(num(it.amount)) }
+                ?: f.measures.firstOrNull()?.let { amt.setText(num(it.amount)); lastKey = "m" + it.name; count = 1 }
+            update()
+
+            if (per) holder.addView(label(t("+ මගේ මිනුමක් හදන්න (හැන්ද, කෝප්පය ...)", "+ Make my own measure (spoon, cup ...)"), 13f, accent).apply {
+                setPadding(0, dp(12), 0, 0); setOnClickListener { newMeasure(f) { amount(f) } }
+            })
+            val favBoxCheck = CheckBox(this).apply {
+                text = t("⭐ ප්‍රියතම වලටත් දාන්න", "⭐ Also keep as a favourite"); setTextColor(fg)
+            }
+            if (!favMode) holder.addView(favBoxCheck)
+            holder.addView(bigButton(if (favMode) t("⭐ ප්‍රියතම වලට දාන්න", "⭐ Keep as favourite") else t("එකතු කරන්න", "Add"), true) {
+                val a = amt.text.toString().toDoubleOrNull()
+                if (a == null || a <= 0) { amt.error = t("ප්‍රමාණය දාන්න", "Enter an amount"); return@bigButton }
+                if (favMode || favBoxCheck.isChecked) FoodStore.addFav(this, f.id, r1(a))
+                if (!favMode) FoodStore.add(this, day, f, if (per) a / 100.0 else a)
+                dlg.dismiss()
+                refresh()
+                if (!favMode) android.widget.Toast.makeText(this, t("✓ ${f.show()} එකතු කළා", "✓ Added ${f.show()}"), android.widget.Toast.LENGTH_SHORT).show()
+            })
+        }
+
+        list("")
+        dlg.show()
     }
 
     // ---------- packets ----------
@@ -799,6 +1014,8 @@ class FoodActivity : Activity() {
             .setNegativeButton(t("අවලංගු", "Cancel"), null)
             .show()
     }
+
+    private fun openTable() = startActivity(android.content.Intent(this, FoodTableActivity::class.java))
 
     private fun libraryDialog() {
         val foods = FoodStore.foods(this)

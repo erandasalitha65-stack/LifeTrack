@@ -79,47 +79,47 @@ class MainActivity : Activity() {
         showSleepCard()
     }
 
-    /** Last night's sleep at the bottom of the home page: confirm it, fix it, or add it. */
+    /** Last night's sleep as one small row: confirm (✓), fix (✏️) or add. */
     private fun showSleepCard() {
         sleepBox.removeAllViews()
-        val today = LocalDate.now()
-        val n = SleepStore.get(this, today)
-        val card = Ui.card(this)
-        val head = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
-        head.addView(Ui.iconBox(this, R.drawable.ic_moon, Ui.VIOLET, 40, Ui.CARD2))
+        val n = SleepStore.get(this, LocalDate.now())
+        val openSleep = { go(SleepActivity::class.java) }
+        val row = LinearLayout(this).apply {
+            gravity = Gravity.CENTER_VERTICAL
+            background = Ui.round(Ui.CARD, 16, this@MainActivity)
+            setPadding(dp(10), dp(8), dp(8), dp(8))
+            setOnClickListener { openSleep() }
+        }
+        row.addView(Ui.iconBox(this, R.drawable.ic_moon, Ui.VIOLET, 34, Ui.CARD2))
         val mid = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(14), 0, 0, 0)
+            setPadding(dp(10), 0, dp(6), 0)
             layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
         }
-        mid.addView(label(L.t("ඊයේ රෑ නින්ද", "Last night's sleep"), 13f, sub))
-        head.addView(mid)
-        card.addView(head)
-        fun btn(text: String, filled: Boolean, click: () -> Unit) =
-            (if (filled) Ui.gradButton(this, text, click) else Ui.outlineButton(this, text, click)).apply {
-                layoutParams = LinearLayout.LayoutParams(0, dp(46), 1f).apply { marginEnd = dp(6) }
-            }
-        val row = LinearLayout(this).apply { setPadding(0, dp(14), 0, 0) }
-        val openSleep = { go(SleepActivity::class.java) }
+        row.addView(mid)
+        fun pill(text: String, filled: Boolean, click: () -> Unit) = label(text, 13f, if (filled) Color.WHITE else fg, true).apply {
+            gravity = Gravity.CENTER
+            background = if (filled) Ui.gradient(this@MainActivity, 12) else Ui.round(Color.TRANSPARENT, 12, this@MainActivity, 1, Ui.CARD2)
+            setPadding(dp(12), 0, dp(12), 0)
+            layoutParams = LinearLayout.LayoutParams(-2, dp(34)).apply { marginStart = dp(6) }
+            setOnClickListener { click() }
+        }
         if (n == null) {
-            mid.addView(label("—", 20f, fg, true))
-            mid.addView(label(L.t("තාම සටහනක් නැහැ.", "Not recorded yet."), 12f, sub))
-            row.addView(btn(L.t("+ නින්ද දාන්න", "+ Add sleep"), true, openSleep))
+            mid.addView(label(L.t("ඊයේ රෑ නින්ද", "Last night's sleep"), 12f, sub))
+            mid.addView(label(L.t("සටහනක් නැහැ", "Not recorded"), 14f, fg, true))
+            row.addView(pill(L.t("+ දාන්න", "+ Add"), true, openSleep))
         } else {
-            mid.addView(label("${SleepStore.timeOf(n.start)}  →  ${SleepStore.timeOf(n.end)}", 17f, fg, true))
-            mid.addView(label(SleepStore.duration(n.minutes) + if (n.ok) L.t("  ·  ✓ තහවුරුයි", "  ·  ✓ confirmed") else "", 12f,
-                if (n.ok) Ui.GREEN else sub))
+            mid.addView(label("${SleepStore.timeOf(n.start)} → ${SleepStore.timeOf(n.end)}", 14f, fg, true).apply { setSingleLine() })
+            mid.addView(label(SleepStore.short(n.minutes) + if (n.ok) "  ✓" else L.t("  ·  හරිද?", "  ·  right?"), 12f,
+                if (n.ok) Ui.GREEN else Ui.ORANGE))
             if (!n.ok) {
-                card.addView(label(L.t("හරිද?", "Is that right?"), 15f, fg, true).apply { setPadding(0, dp(12), 0, 0) })
-                row.addView(btn(L.t("✓ හරි", "✓ Yes"), true) { n.ok = true; SleepStore.save(this, n); showSleepCard() })
-                row.addView(btn(L.t("✏️ හදන්න", "✏️ Fix"), false, openSleep))
+                row.addView(pill("✓", true) { n.ok = true; SleepStore.save(this, n); showSleepCard() })
+                row.addView(pill("✏️", false, openSleep))
             } else {
-                row.addView(btn(L.t("නින්ද බලන්න / වෙනස් කරන්න", "See / change sleep"), false, openSleep))
+                row.addView(Ui.icon(this, R.drawable.ic_chev, Ui.SUB, 18))
             }
         }
-        (row.getChildAt(row.childCount - 1).layoutParams as LinearLayout.LayoutParams).marginEnd = 0
-        card.addView(row)
-        sleepBox.addView(card)
+        sleepBox.addView(row)
     }
 
     override fun onPause() {
@@ -267,6 +267,13 @@ class MainActivity : Activity() {
         }
         root.addView(status)
 
+        // last night's sleep: one small row, above the food list
+        sleepBox = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(14) }
+        }
+        root.addView(sleepBox)
+
         // today's food
         val fh = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL; gravity = Gravity.BOTTOM
@@ -279,13 +286,6 @@ class MainActivity : Activity() {
         root.addView(fh)
         foodList = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         root.addView(foodList)
-
-        // last night's sleep (bottom of the page)
-        sleepBox = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            layoutParams = LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(18) }
-        }
-        root.addView(sleepBox)
 
         root.addView(label("LifeTrack · Eranda Salitha · Sri Lanka", 11f, sub).apply {
             gravity = Gravity.CENTER

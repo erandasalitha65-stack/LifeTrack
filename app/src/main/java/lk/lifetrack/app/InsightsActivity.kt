@@ -55,7 +55,8 @@ class InsightsActivity : Activity() {
         }
         val header = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
         header.addView(Ui.back(this))
-        header.addView(label(L.t("විශ්ලේෂණ", "Analysis"), 22f, fg, true))
+        header.addView(label(L.t("විශ්ලේෂණ", "Analysis"), 22f, fg, true).apply { layoutParams = LinearLayout.LayoutParams(0, -2, 1f) })
+        header.addView(Ui.outlineButton(this, "📄 PDF") { PdfReport.ask(this) })
         root.addView(header)
 
         content = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
