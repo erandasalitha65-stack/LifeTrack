@@ -1,0 +1,119 @@
+package lk.era.steps
+
+import android.Manifest
+import android.app.Service
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.content.pm.ServiceInfo
+import android.hardware.Sensor
+import android.hardware.SensorEvent
+import android.hardware.SensorEventListener
+import android.hardware.SensorManager
+import android.os.Build
+import android.os.Handler
+import android.os.IBinder
+import android.os.Looper
+import android.os.SystemClock
+
+/** Runs all the time (with a notification) and counts steps even when the app is closed. */
+class StepService : Service(), SensorEventListener {
+
+    private var sm: SensorManager? = null
+    private val handler = Handler(Looper.getMainLooper())
+    private var lastNotify = 0L
+    private var pending = false
+    private val notifyRunnable = Runnable {
+        pending = false
+        lastNotify = SystemClock.elapsedRealtime()
+        Notifs.update(this)
+    }
+
+    override fun onBind(intent: Intent?): IBinder? = null
+
+    override fun onCreate() {
+        super.onCreate()
+        Notifs.createChannels(this)
+        val n = Notifs.progress(this, StepStore.today(this), StepStore.goal(this))
+        try {
+            if (Build.VERSION.SDK_INT >= 34) {
+                startForeground(Notifs.ID_PROGRESS, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_HEALTH)
+            } else {
+                startForeground(Notifs.ID_PROGRESS, n)
+            }
+        } catch (e: Exception) {
+            stopSelf()
+            return
+        }
+
+        val manager = getSystemService(Context.SENSOR_SERVICE) as SensorManager
+        val sensor = manager.getDefaultSensor(Sensor.TYPE_STEP_COUNTER)
+        val p = StepStore.prefs(this)
+        if (sensor == null) {
+            p.edit().putBoolean(StepStore.KEY_SENSOR_MISSING, true).apply()
+            stopSelf()
+            return
+        }
+        p.edit().putBoolean(StepStore.KEY_SENSOR_MISSING, false).apply()
+        sm = manager
+        // Step counter = exact total (sometimes arrives in groups of steps)
+        manager.registerListener(this, sensor, SensorManager.SENSOR_DELAY_UI, 0)
+        // Step detector = fires on every single step, used for the live count
+        manager.getDefaultSensor(Sensor.TYPE_STEP_DETECTOR)?.let {
+            manager.registerListener(this, it, SensorManager.SENSOR_DELAY_FASTEST, 0)
+        }
+    }
+
+    private var liveExtra = 0
+    private var liveDay = ""
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int = START_STICKY
+
+    override fun onDestroy() {
+        sm?.unregisterListener(this)
+        handler.removeCallbacks(notifyRunnable)
+        super.onDestroy()
+    }
+
+    override fun onSensorChanged(event: SensorEvent) {
+        val day = java.time.LocalDate.now()
+        if (day.toString() != liveDay) { liveDay = day.toString(); liveExtra = 0 }
+        when (event.sensor.type) {
+            Sensor.TYPE_STEP_COUNTER -> {
+                val today = StepStore.addRaw(this, event.values[0].toLong())
+                liveExtra = 0
+                StepStore.setLive(this, today)
+                Notifs.checkGoal(this, today)
+            }
+            Sensor.TYPE_STEP_DETECTOR -> {
+                liveExtra++
+                val live = StepStore.stored(this, day) + liveExtra
+                StepStore.setLive(this, live)
+                Notifs.checkGoal(this, live)
+            }
+            else -> return
+        }
+        // update the notification at most every 2 seconds
+        if (!pending) {
+            val wait = 2000L - (SystemClock.elapsedRealtime() - lastNotify)
+            pending = true
+            handler.postDelayed(notifyRunnable, wait.coerceAtLeast(0L))
+        }
+    }
+
+    override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) {}
+
+    companion object {
+        fun hasPermission(c: Context): Boolean =
+            Build.VERSION.SDK_INT < 29 ||
+                c.checkSelfPermission(Manifest.permission.ACTIVITY_RECOGNITION) == PackageManager.PERMISSION_GRANTED
+
+        fun start(c: Context) {
+            if (!hasPermission(c)) return
+            try {
+                c.startForegroundService(Intent(c, StepService::class.java))
+            } catch (e: Exception) {
+            }
+        }
+    }
+}
