@@ -68,13 +68,17 @@ class MainActivity : Activity() {
     }
 
     private var builtEn = false
+    private var noticeOpen = false
     private var waterUpdate: () -> Unit = {}
 
     override fun onResume() {
         super.onResume()
         if (builtEn != L.en) { recreate(); return }
         StepStore.prefs(this).registerOnSharedPreferenceChangeListener(prefListener)
-        ensurePermissions()
+        // the important notice comes first, once; permissions are asked after "I understand"
+        if (!Notice.accepted(this)) {
+            if (!noticeOpen) { noticeOpen = true; Notice.show(this, true) { noticeOpen = false; ensurePermissions() } }
+        } else ensurePermissions()
         refresh()
         showSleepCard()
     }
@@ -287,9 +291,13 @@ class MainActivity : Activity() {
         foodList = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         root.addView(foodList)
 
-        root.addView(label("LifeTrack · Eranda Salitha · Sri Lanka", 11f, sub).apply {
+        root.addView(label(L.medNote(), 11f, Ui.ORANGE).apply {
             gravity = Gravity.CENTER
             layoutParams = LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(22) }
+        })
+        root.addView(label("LifeTrack · Eranda Salitha · Sri Lanka", 11f, sub).apply {
+            gravity = Gravity.CENTER
+            layoutParams = LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) }
         })
 
         frame.addView(ScrollView(this).apply {

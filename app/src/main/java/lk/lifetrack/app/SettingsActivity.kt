@@ -166,6 +166,22 @@ class SettingsActivity : Activity() {
         })
         col.addView(bat)
 
+        // important notice, to read again
+        col.addView(section(L.t("වැදගත් දැනුම්දීම", "Important notice")))
+        val note = Ui.card(this)
+        note.addView(Ui.text(this, L.medNote(), 13f, Ui.ORANGE).apply { setPadding(0, 0, 0, dp(10)) })
+        note.addView(Ui.outlineButton(this, L.t("සම්පූර්ණයෙන් කියවන්න", "Read in full")) { Notice.show(this, false) })
+        col.addView(note)
+
+        // clear data, like clearing browsing history
+        col.addView(section(L.t("දත්ත මකන්න (Reset)", "Clear data (Reset)")))
+        val clr = Ui.card(this)
+        clr.addView(Ui.text(this, L.t(
+            "කාපු කෑම, කෑම ලැයිස්තුව, පියවර, ඇවිදීම්, නින්ද, වතුර, බර, වෛද්‍ය වාර්තා අතරින් ඕනේ ඒවා tick කරලා මකන්න.",
+            "Tick and delete what you want: food eaten, food list, steps, walks, sleep, water, weight, medical reports."), 13f, Ui.SUB).apply { setPadding(0, 0, 0, dp(10)) })
+        clr.addView(Ui.outlineButton(this, L.t("🗑 දත්ත මකන්න…", "🗑 Clear data…")) { DataReset.show(this) })
+        col.addView(clr)
+
         col.addView(View(this), LinearLayout.LayoutParams(-1, dp(22)))
         col.addView(Ui.gradButton(this, L.t("සුරකින්න", "Save")) { save() })
         return root

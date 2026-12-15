@@ -318,8 +318,7 @@ object PdfReport {
 
         if (!onlyTable) {
             w.y += 6f
-            w.text(L.t("මේ ගණන් app එකට දාපු දත්ත වලින් හදපු ආසන්න අගයන්. වෛද්‍ය උපදෙස් වෙනුවට නොවේ.",
-                "These numbers are estimates from the data entered in the app. Not medical advice."), 8.5f, w.grey)
+            w.text(L.medNote(), 8.5f, w.grey)
         }
 
         val dir = File(c.cacheDir, "exports").apply { mkdirs() }

@@ -229,9 +229,13 @@ class FoodActivity : Activity() {
         eaten.addView(listBox)
         root.addView(eaten)
 
-        root.addView(label("Eranda Salitha · Sri Lanka", 12f, Ui.SUB).apply {
+        root.addView(label(L.medNote(), 12f, Ui.ORANGE).apply {
             gravity = Gravity.CENTER
             layoutParams = LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(18) }
+        })
+        root.addView(label("Eranda Salitha · Sri Lanka", 12f, Ui.SUB).apply {
+            gravity = Gravity.CENTER
+            layoutParams = LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) }
         })
 
         return Ui.page(this, ScrollView(this).apply { addView(root) }, Ui.Tab.FOOD)

@@ -62,7 +62,7 @@ class InsightsActivity : Activity() {
         content = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         root.addView(content)
 
-        root.addView(label(L.t("මේ ගණන් ආසන්න ඇස්තමේන්තු පමණි. වෛද්‍ය උපදෙස් වෙනුවට නොවේ.", "These numbers are rough estimates, not medical advice."), 12f, sub).apply {
+        root.addView(label(L.medNote(), 12f, Ui.ORANGE).apply {
             gravity = Gravity.CENTER
             layoutParams = LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(16) }
         })
@@ -103,6 +103,17 @@ class InsightsActivity : Activity() {
         box.addView(rw)
     }
 
+    /** Like a lab report: below / within / above the normal range. */
+    private fun rangeWord(v: Double, low: Double, high: Double): String = when {
+        v < low -> L.t("↓ අඩුයි", "↓ Low")
+        v > high -> L.t("↑ වැඩියි", "↑ High")
+        else -> L.t("✓ සාමාන්‍යයි", "✓ Normal")
+    }
+
+    private fun rangeLine(box: LinearLayout, text: String) {
+        box.addView(label(text, 12f, sub).apply { setPadding(0, 0, 0, dp(10)) })
+    }
+
     private fun bar(box: LinearLayout, frac: Double, color: Int) {
         val track = GradientDrawable().apply { setColor(Ui.CARD2); cornerRadius = dp(6).toFloat() }
         val fill = ClipDrawable(
@@ -141,7 +152,8 @@ class InsightsActivity : Activity() {
         val rest = StepStore.bmr(this) * 1.2
         val walk = StepStore.kcal(this, todaySteps)
         val weight = HealthStore.latestWeight(this) ?: StepStore.weightKg(this).toDouble()
-        val proteinTarget = weight * 0.8
+        val proteinTarget = weight * 0.8   // lowest amount a healthy adult needs
+        val proteinMax = weight * 2.0      // upper end usually thought safe for healthy adults
 
         val t = cardBox(L.t("අද", "Today"))
         row(t, L.t("🍛 කාපු කැලරි", "🍛 Calories eaten"), "${f(r(todayFood[0]))} kcal", orange)
@@ -165,13 +177,20 @@ class InsightsActivity : Activity() {
 
         // sugar meter
         val sugar = todayFood[4]
-        row(t, L.t("🍬 සීනි", "🍬 Sugar"), "${r(sugar)} / ${r(sugarLimit)} g", if (sugar > sugarLimit) red else if (sugar > 25) orange else green)
-        bar(t, sugar / sugarLimit, if (sugar > sugarLimit) red else if (sugar > 25) orange else green)
-        // protein
+        val sugarColor = if (sugar > sugarLimit) red else if (sugar > 25) orange else green
+        row(t, L.t("🍬 සීනි", "🍬 Sugar"), "${r(sugar)} g   " + rangeWord(sugar, 0.0, sugarLimit), sugarColor)
+        bar(t, sugar / sugarLimit, sugarColor)
+        rangeLine(t, L.t("සාමාන්‍ය පරාසය: 0 – ${r(sugarLimit)} g  (25 g ට අඩු නම් වඩා හොඳයි)",
+            "Normal range: 0 – ${r(sugarLimit)} g  (under 25 g is better)"))
+        // protein: shown like a lab report, with the normal range under it
         val prot = todayFood[1]
-        row(t, L.t("💪 ප්‍රෝටීන්", "💪 Protein"), "${r(prot)} / ${r(proteinTarget)} g", if (prot >= proteinTarget) green else orange)
-        bar(t, prot / proteinTarget, if (prot >= proteinTarget) green else accent)
-        t.addView(label(L.t("සීනි: දවසට 50g ට අඩුවෙන් (25g ට අඩු නම් වඩා හොඳයි).  ප්‍රෝටීන්: බර kg එකකට 0.8g විතර.", "Sugar: under 50 g a day (under 25 g is better).  Protein: about 0.8 g per kg of body weight."), 11f, sub))
+        val protColor = if (prot in proteinTarget..proteinMax) green else orange
+        row(t, L.t("💪 ප්‍රෝටීන්", "💪 Protein"), "${r(prot)} g   " + rangeWord(prot, proteinTarget, proteinMax), protColor)
+        bar(t, prot / proteinMax, protColor)
+        rangeLine(t, L.t("සාමාන්‍ය පරාසය: ${r(proteinTarget)} – ${r(proteinMax)} g  (බර kg එකකට 0.8 – 2.0 g)",
+            "Normal range: ${r(proteinTarget)} – ${r(proteinMax)} g  (0.8 – 2.0 g per kg of body weight)"))
+        t.addView(label(L.t("නිරෝගී වැඩිහිටියන්ට. වකුගඩු රෝග වගේ තත්ත්වයක් තියෙනවා නම් දොස්තර කියන ප්‍රමාණය බලන්න.",
+            "For healthy adults. With a condition such as kidney disease, follow your doctor's amount."), 11f, sub))
         content.addView(t)
 
         // ===== 7: week / month summary =====
@@ -236,7 +255,9 @@ class InsightsActivity : Activity() {
                     else -> L.t("කාපු ප්‍රමාණයයි වියදම් වුණු ප්‍රමාණයයි දළ වශයෙන් සමානයි. බර එක තැන තියෙන්න ඕනේ.", "Eaten and used are about equal. Weight should stay about the same.")
                 }, 12f, sub
             ))
-            row(s, L.t("💪 දවසේ සාමාන්‍ය ප්‍රෝටීන්", "💪 Average protein a day"), "${r(protSum / foodDays)} g", if (protSum / foodDays >= proteinTarget) green else orange)
+            val pAvg = protSum / foodDays
+            row(s, L.t("💪 දවසේ සාමාන්‍ය ප්‍රෝටීන්", "💪 Average protein a day"), "${r(pAvg)} g   " + rangeWord(pAvg, proteinTarget, proteinMax),
+                if (pAvg in proteinTarget..proteinMax) green else orange)
             row(s, L.t("🍬 දවසේ සාමාන්‍ය සීනි", "🍬 Average sugar a day"), "${r(sugarSum / foodDays)} g", if (sugarSum / foodDays > sugarLimit) red else green)
             row(s, L.t("🍬 සීනි 50g ට වැඩි දවස්", "🍬 Days over 50 g sugar"), "$sugarOver / $foodDays", if (sugarOver > 0) orange else green)
             s.addView(label(L.t("කෑම දාපු දවස් $foodDays ක් අනුව (අද ඇතුළත් නැහැ).", "Based on $foodDays days with food added (not today)."), 11f, sub))

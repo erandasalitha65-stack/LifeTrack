@@ -35,6 +35,12 @@ object L {
         return if (h != null && m != null && h in 0..23 && m in 0..59) time(h, m) else s
     }
 
+    /** The warning shown on every screen with health numbers, and in the PDF. */
+    fun medNote(): String = t(
+        "⚠ මේ app එකේ ගණන් ආසන්න ඇස්තමේන්තු පමණි. රෝග හඳුනාගැනීමට, ප්‍රතිකාරයට හෝ බෙහෙත් වෙනස් කිරීමට මෙය පාවිච්චි නොකරන්න. සෞඛ්‍ය ගැටලුවක් ගැන වෛද්‍යවරයෙකු හමුවන්න.",
+        "⚠ All numbers in this app are estimates. Do not use them to diagnose, treat or change any medicine. See a doctor about any health concern."
+    )
+
     /** Pick the text for the current language. */
     fun t(si: String, en: String): String = if (this.en) en else si
 

@@ -116,7 +116,7 @@ class ReportsActivity : Activity() {
         reps.addView(reportsBox)
         root.addView(reps)
 
-        root.addView(label(L.t("මෙම අගයන් තොරතුරු සඳහා පමණි. ප්‍රතිඵල ගැන වෛද්‍යවරයාගෙන් අහන්න.", "For information only. Ask your doctor about your results."), 12f, sub).apply {
+        root.addView(label(L.medNote() + "\n" + L.t("ප්‍රතිඵල ගැන වෛද්‍යවරයාගෙන් අහන්න.", "Ask your doctor about your results."), 12f, Ui.ORANGE).apply {
             gravity = Gravity.CENTER
             layoutParams = LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(16) }
         })
