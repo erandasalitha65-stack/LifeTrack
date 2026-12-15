@@ -358,7 +358,7 @@ class MainActivity : Activity() {
                 layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
             }
             mid.addView(label(e.show(), 15f, fg, true))
-            val amount = if (e.per100) "${Math.round(e.qty * 100)} ${e.unit}" else "× ${e.qty}"
+            val amount = if (e.per100) (FoodStore.countText(e)?.let { "$it  ·  " } ?: "") + "${Math.round(e.qty * 100)} ${e.unit}" else "× ${e.qty}"
             mid.addView(label((if (e.time.isNotEmpty()) L.time(e.time) + "  ·  " else "") + amount, 12f, sub))
             row.addView(mid)
             val right = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.END }

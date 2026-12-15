@@ -308,9 +308,10 @@ object PdfReport {
             val foods = FoodStore.foods(c).filter { it.per100 }
             if (foods.isEmpty()) w.text(L.t("කෑම වගුව හිස්.", "The food table is empty."), 10f, w.grey)
             else w.table(
-                listOf(L.t("කෑම", "Food"), L.t("ඒකකය", "Unit"), "kcal", L.t("ප්‍රෝටීන්", "Protein"), L.t("කාබෝ", "Carbs"), L.t("මේදය", "Fat"), L.t("සීනි", "Sugar")),
-                listOf(0.36f, 0.09f, 0.11f, 0.11f, 0.11f, 0.11f, 0.11f),
-                foods.map { listOf(it.show(), it.unit, n1(it.kcal), n1(it.protein), n1(it.carbs), n1(it.fat), n1(it.sugar)) },
+                listOf(L.t("කෑම", "Food"), L.t("ඒකකය", "Unit"), "kcal", L.t("ප්‍රෝටීන්", "Protein"), L.t("කාබෝ", "Carbs"), L.t("මේදය", "Fat"), L.t("සීනි", "Sugar"), L.t("තන්තු", "Fibre"), "GI"),
+                listOf(0.28f, 0.07f, 0.09f, 0.09f, 0.09f, 0.09f, 0.09f, 0.1f, 0.1f),
+                foods.map { listOf(it.show(), it.unit, n1(it.kcal), n1(it.protein), n1(it.carbs), n1(it.fat), n1(it.sugar),
+                    n1(it.fibre), if (it.gi.isNaN()) "–" else n1(it.gi)) },
                 alignRightFrom = 2
             )
         }

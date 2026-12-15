@@ -20,6 +20,7 @@ import android.widget.TextView
 /**
  * The food list as a table: one row per food, values per 100 g / 100 ml.
  * Type straight into the cells, add rows, delete rows, then Save.
+ * With a long list only the first rows are built; the search box finds the rest.
  */
 class FoodTableActivity : Activity() {
 
@@ -32,15 +33,21 @@ class FoodTableActivity : Activity() {
         val view: LinearLayout,
         val name: EditText,
         val unit: TextView,
-        val nums: List<EditText>   // kcal, protein, carbs, fat, sugar
+        val nums: List<EditText>   // kcal, protein, carbs, fat, sugar, fibre, GI, g in one piece
     ) {
         var unitValue = food?.unit ?: "g"
-        var deleted = false
+        var changed = false
     }
 
-    private val rows = mutableListOf<Row>()
+    private lateinit var allFoods: MutableList<FoodStore.Food>
+    private val rowsById = HashMap<Long, Row>()
+    private val newRows = mutableListOf<Row>()
+    private val deletedIds = HashSet<Long>()
     private lateinit var table: LinearLayout
+    private lateinit var moreBox: LinearLayout
     private lateinit var countText: TextView
+    private var query = ""
+    private var limit = PAGE
     private var dirty = false
 
     // column widths (dp)
@@ -49,10 +56,13 @@ class FoodTableActivity : Activity() {
     private val wNum = 70
     private val wDel = 44
 
+    companion object { private const val PAGE = 60 }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         L.load(this)
         Ui.window(this)
+        allFoods = FoodStore.foods(this)
         setContentView(build())
     }
 
@@ -84,14 +94,36 @@ class FoodTableActivity : Activity() {
         col.addView(io)
 
         col.addView(Ui.text(this, t(
-            "හැම අගයක්ම 100g එකකට (බීම නම් 100ml එකකට). කොටුවක් ඔබලා කෙලින්ම ලියන්න. g / ml මාරු කරන්න ඒ කොටුව ඔබන්න. පේළියක් මකන්න ✕ ඔබන්න.",
-            "All values are per 100 g (drinks: per 100 ml). Tap a cell and type. Tap g / ml to switch. Tap ✕ to delete a row."
+            "හැම අගයක්ම 100g එකකට (බීම නම් 100ml එකකට). කොටුවක් ඔබලා කෙලින්ම ලියන්න. g / ml මාරු කරන්න ඒ කොටුව ඔබන්න. පේළියක් මකන්න ✕ ඔබන්න. GI = ග්ලයිසමික් දර්ශකය (නොදන්නවා නම් හිස්ව තියන්න). \"1ක g\" = බිත්තරයක්, බිස්කට් එකක් වගේ එකක බර; ඒක දාපු කෑම කනකොට ගණනින් දාන්න පුළුවන්.",
+            "All values are per 100 g (drinks: per 100 ml). Tap a cell and type. Tap g / ml to switch. Tap ✕ to delete a row. GI = glycaemic index (leave empty if not known). \"1 pc g\" = weight of one egg, biscuit ...; such foods can be added by count."
         ), 12f, Ui.SUB).apply { setPadding(dp(2), dp(12), 0, dp(8)) })
+
+        // search: with a long list, find a food by Sinhala or English name
+        val search = EditText(this).apply {
+            hint = t("🔍 කෑමක් හොයන්න", "🔍 Search a food")
+            textSize = 15f
+            setTextColor(Ui.FG)
+            setHintTextColor(Ui.SUB)
+            background = cellBg()
+            setPadding(dp(12), dp(10), dp(12), dp(10))
+            setSingleLine()
+            inputType = InputType.TYPE_CLASS_TEXT
+            addTextChangedListener(object : TextWatcher {
+                override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+                override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+                override fun afterTextChanged(s: Editable?) {
+                    query = s?.toString()?.trim() ?: ""
+                    limit = PAGE
+                    render()
+                }
+            })
+        }
+        col.addView(search, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(8) })
+
         countText = Ui.text(this, "", 12f, Ui.SUB).apply { setPadding(dp(2), 0, 0, dp(8)) }
         col.addView(countText)
 
         table = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        table.addView(headerRow())
         val hs = HorizontalScrollView(this).apply {
             isHorizontalScrollBarEnabled = false
             background = Ui.round(Ui.CARD, 16, this@FoodTableActivity)
@@ -100,23 +132,61 @@ class FoodTableActivity : Activity() {
         }
         col.addView(hs)
 
-        for (f in FoodStore.foods(this)) addRow(f)
-        if (rows.isEmpty()) repeat(3) { addRow(null) }
+        moreBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        col.addView(moreBox)
+
+        if (allFoods.isEmpty()) repeat(3) { newRows += makeRow(null) }
 
         col.addView(View(this), LinearLayout.LayoutParams(-1, dp(12)))
         col.addView(Ui.outlineButton(this, t("+ අලුත් පේළියක්", "+ New row")) {
-            val r = addRow(null)
+            val r = makeRow(null)
+            newRows += r
+            table.addView(r.view)
+            countRows()
             r.name.requestFocus()
             dirty = true
         })
         col.addView(View(this), LinearLayout.LayoutParams(-1, dp(10)))
         col.addView(Ui.gradButton(this, t("සුරකින්න", "Save")) { save(true) })
 
-        countRows()
+        render()
         return ScrollView(this).apply {
             setBackgroundColor(Ui.BG); isFillViewport = true
             addView(col)
         }
+    }
+
+    private fun key(s: String) = s.trim().lowercase().replace(Regex("\\s+"), " ")
+
+    /** Show the rows that match the search (only the first [limit]), then the new rows. */
+    private fun render() {
+        table.removeAllViews()
+        table.addView(headerRow())
+        val q = key(query)
+        val matches = allFoods.filter {
+            it.id !in deletedIds && (q.isEmpty() || key(it.name).contains(q) || key(it.nameEn).contains(q) ||
+                rowsById[it.id]?.name?.text?.toString()?.let { n -> key(n).contains(q) } == true)
+        }
+        for (f in matches.take(limit)) {
+            val r = rowsById.getOrPut(f.id) { makeRow(f) }
+            table.addView(r.view)
+        }
+        for (r in newRows) table.addView(r.view)
+
+        moreBox.removeAllViews()
+        val rest = matches.size - limit
+        if (rest > 0) {
+            moreBox.addView(Ui.text(this, t("තව කෑම $rest ක් තියෙනවා. උඩ search එකෙන් හොයන්න, නැත්නම්:",
+                "$rest more foods. Search above, or:"), 12f, Ui.SUB).apply { setPadding(dp(2), dp(10), 0, dp(6)) })
+            moreBox.addView(Ui.outlineButton(this, t("තව $PAGE ක් පෙන්වන්න", "Show $PAGE more")) {
+                limit += PAGE
+                render()
+            })
+        } else if (matches.isEmpty() && q.isNotEmpty()) {
+            moreBox.addView(Ui.text(this, t("\"$query\" හම්බවුණේ නැහැ.", "No food called \"$query\"."), 12f, Ui.SUB)
+                .apply { setPadding(dp(2), dp(10), 0, 0) })
+        }
+        countRows()
     }
 
     private fun cellBg(): GradientDrawable = Ui.round(Ui.CARD2, 8, this)
@@ -134,20 +204,17 @@ class FoodTableActivity : Activity() {
         h(t("කාබෝ g", "Carbs g"), wNum)
         h(t("මේදය g", "Fat g"), wNum)
         h(t("සීනි g", "Sugar g"), wNum)
+        h(t("තන්තු g", "Fibre g"), wNum)
+        h("GI", wNum)
+        h(t("1ක g", "1 pc g"), wNum)
         h("", wDel)
         return r
     }
 
     private fun num(v: Double): String =
-        if (v == 0.0) "" else if (v == Math.floor(v)) v.toLong().toString() else String.format(java.util.Locale.US, "%.1f", v)
+        if (v == 0.0 || v.isNaN()) "" else if (v == Math.floor(v)) v.toLong().toString() else String.format(java.util.Locale.US, "%.1f", v)
 
-    private val watcher = object : TextWatcher {
-        override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
-        override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
-        override fun afterTextChanged(s: Editable?) { dirty = true }
-    }
-
-    private fun cell(text: String, w: Int, number: Boolean): EditText = EditText(this).apply {
+    private fun cell(text: String, w: Int, number: Boolean, onChange: () -> Unit): EditText = EditText(this).apply {
         setText(text)
         textSize = 14f
         setTextColor(Ui.FG)
@@ -165,15 +232,22 @@ class FoodTableActivity : Activity() {
             hint = t("නම", "name")
         }
         layoutParams = LinearLayout.LayoutParams(dp(w), dp(42)).apply { marginEnd = dp(4) }
-        addTextChangedListener(watcher)
+        // added after setText, so filling the row does not count as a change
+        addTextChangedListener(object : TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+            override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+            override fun afterTextChanged(s: Editable?) { onChange() }
+        })
     }
 
-    private fun addRow(f: FoodStore.Food?): Row {
+    private fun makeRow(f: FoodStore.Food?): Row {
         val v = LinearLayout(this).apply {
             gravity = Gravity.CENTER_VERTICAL
             setPadding(0, dp(3), 0, dp(3))
         }
-        val name = cell(f?.let { (if (it.packaged) "📦 " else "") + it.name } ?: "", wName, false)
+        var row: Row? = null
+        val changed = { row?.changed = true; dirty = true; countRows() }
+        val name = cell(f?.let { (if (it.packaged) "📦 " else "") + it.name } ?: "", wName, false, changed)
         if (f?.packaged == true) {
             // label foods keep their name and extra nutrients; the name is changed in the food diary
             name.isEnabled = false
@@ -184,39 +258,41 @@ class FoodTableActivity : Activity() {
             background = cellBg()
             layoutParams = LinearLayout.LayoutParams(dp(wUnit), dp(42)).apply { marginEnd = dp(4) }
         }
-        val nums = listOf(f?.kcal, f?.protein, f?.carbs, f?.fat, f?.sugar).map { cell(it?.let { x -> num(x) } ?: "", wNum, true) }
+        val values = listOf(f?.kcal, f?.protein, f?.carbs, f?.fat, f?.sugar, f?.fibre, f?.gi, f?.piece)
+        val nums = values.map { cell(it?.let { x -> num(x) } ?: "", wNum, true, changed) }
+        nums[6].hint = "–"   // GI: empty = not known
+        nums[7].hint = "–"   // weight of one piece: empty = not counted
         val del = Ui.text(this, "✕", 16f, Ui.RED, true).apply {
             gravity = Gravity.CENTER
             layoutParams = LinearLayout.LayoutParams(dp(wDel), dp(42))
         }
         v.addView(name); v.addView(unit); nums.forEach { v.addView(it) }; v.addView(del)
-        val row = Row(f, v, name, unit, nums)
+        val r = Row(f, v, name, unit, nums)
+        row = r
         if (f != null && !f.per100) {
             // very old per-serving food: show it, but say so
             unit.text = t("කොටස", "srv")
             unit.isEnabled = false
         }
         unit.setOnClickListener {
-            row.unitValue = if (row.unitValue == "g") "ml" else "g"
-            unit.text = row.unitValue
+            r.unitValue = if (r.unitValue == "g") "ml" else "g"
+            unit.text = r.unitValue
+            r.changed = true
             dirty = true
         }
         del.setOnClickListener {
-            val label = row.name.text.toString().trim()
-            if (label.isEmpty() && row.food == null) { removeRow(row); return@setOnClickListener }
+            val label = r.name.text.toString().trim()
+            if (label.isEmpty() && r.food == null) { removeRow(r); return@setOnClickListener }
             AlertDialog.Builder(this)
                 .setMessage(t("\"$label\" පේළිය මකන්නද?", "Delete the row \"$label\"?"))
-                .setPositiveButton(t("මකන්න", "Delete")) { _, _ -> removeRow(row) }
+                .setPositiveButton(t("මකන්න", "Delete")) { _, _ -> removeRow(r) }
                 .setNegativeButton(t("එපා", "No"), null).show()
         }
-        rows += row
-        table.addView(v)
-        countRows()
-        return row
+        return r
     }
 
     private fun removeRow(r: Row) {
-        r.deleted = true
+        if (r.food != null) deletedIds += r.food.id else newRows.remove(r)
         table.removeView(r.view)
         dirty = true
         countRows()
@@ -224,41 +300,47 @@ class FoodTableActivity : Activity() {
 
     private fun countRows() {
         if (!::countText.isInitialized) return
-        val n = rows.count { !it.deleted && (it.food != null || it.name.text.isNotBlank()) }
+        val n = allFoods.count { it.id !in deletedIds } + newRows.count { it.name.text.isNotBlank() }
         countText.text = t("කෑම $n ක්", "$n foods")
     }
 
     private fun d(e: EditText) = e.text.toString().replace(",", "").trim().toDoubleOrNull()?.coerceAtLeast(0.0) ?: 0.0
+    private fun gi(e: EditText) = e.text.toString().replace(",", "").trim().toDoubleOrNull()?.takeIf { it > 0 } ?: Double.NaN
 
-    /** Write every row back to the food list. Returns false if something needs fixing. */
+    /** Write the table back to the food list. Rows not built or not changed keep their values. */
     private fun save(close: Boolean): Boolean {
+        val built = rowsById.values + newRows
         // a row with numbers but no name
-        val noName = rows.firstOrNull { !it.deleted && it.food?.packaged != true && it.name.text.isBlank() && it.nums.any { n -> n.text.isNotBlank() } }
+        val noName = built.firstOrNull { it.food?.packaged != true && it.name.text.isBlank() && it.nums.any { n -> n.text.isNotBlank() } }
         if (noName != null) {
+            if (noName.view.parent == null) { query = ""; render() }
             noName.name.error = t("නම දාන්න", "Enter a name")
             noName.name.requestFocus()
             return false
         }
-        val all = FoodStore.foods(this)
         val keep = mutableListOf<FoodStore.Food>()
-        var next = FoodStore.nextId(all)
-        for (r in rows) {
-            if (r.deleted) continue
-            val f = r.food?.let { old -> all.firstOrNull { it.id == old.id } }
-            val nm = r.name.text.toString().removePrefix("📦 ").trim()
-            if (f == null) {
-                if (nm.isEmpty()) continue   // empty new row
-                keep += FoodStore.Food(next++, nm, d(r.nums[0]), d(r.nums[1]), d(r.nums[2]), d(r.nums[3]), d(r.nums[4]),
-                    per100 = true, unit = r.unitValue)
-            } else {
+        var next = FoodStore.nextId(allFoods)
+        for (f in allFoods) {
+            if (f.id in deletedIds) continue
+            val r = rowsById[f.id]
+            if (r != null && r.changed) {
+                val nm = r.name.text.toString().removePrefix("📦 ").trim()
                 if (!f.packaged && nm.isNotEmpty()) {
                     if (nm != f.name) f.nameEn = ""   // renamed: the old English name no longer fits
                     f.name = nm
                 }
                 f.kcal = d(r.nums[0]); f.protein = d(r.nums[1]); f.carbs = d(r.nums[2]); f.fat = d(r.nums[3]); f.sugar = d(r.nums[4])
+                f.fibre = d(r.nums[5]); f.gi = gi(r.nums[6]); f.piece = gi(r.nums[7])
                 if (f.per100) f.unit = r.unitValue
-                keep += f
+                r.changed = false
             }
+            keep += f
+        }
+        for (r in newRows) {
+            val nm = r.name.text.toString().trim()
+            if (nm.isEmpty()) continue   // empty new row
+            keep += FoodStore.Food(next++, nm, d(r.nums[0]), d(r.nums[1]), d(r.nums[2]), d(r.nums[3]), d(r.nums[4]),
+                per100 = true, unit = r.unitValue, gi = gi(r.nums[6]), piece = gi(r.nums[7])).apply { fibre = d(r.nums[5]) }
         }
         // packets of deleted label foods go too
         val ids = keep.map { it.id }.toSet()
@@ -266,19 +348,23 @@ class FoodTableActivity : Activity() {
         val packs = FoodStore.packs(this)
         if (packs.any { it.foodId !in ids }) FoodStore.savePacks(this, packs.filter { it.foodId in ids })
         dirty = false
-        if (close) finish()
+        if (close) { finish(); return true }
+        // build the rows again from what was saved (new rows now have ids)
+        allFoods = keep
+        rowsById.clear(); newRows.clear(); deletedIds.clear()
+        render()
         return true
     }
 
     // ---------- export / import (CSV: opens in Excel too) ----------
 
     private val REQ_IMPORT = 61
-    private val HEADER = listOf("name", "unit", "kcal", "protein", "carbs", "fat", "sugar", "name_en")
+    private val HEADER = listOf("name", "unit", "kcal", "protein", "carbs", "fat", "sugar", "name_en", "fibre", "gi", "piece_g", "piece_name")
 
     private fun csv(s: String): String =
-        if (s.any { it == ',' || it == '"' || it == '\n' }) "\"" + s.replace("\"", "\"\"") + "\"" else s
+        if (s.any { it == ',' || it == '"' || it == '\n' || it == ';' || it == '\t' }) "\"" + s.replace("\"", "\"\"") + "\"" else s
 
-    private fun n(v: Double): String = if (v == Math.floor(v)) v.toLong().toString() else String.format(java.util.Locale.US, "%.2f", v).trimEnd('0').trimEnd('.')
+    private fun n(v: Double): String = if (v.isNaN()) "" else if (v == Math.floor(v)) v.toLong().toString() else String.format(java.util.Locale.US, "%.2f", v).trimEnd('0').trimEnd('.')
 
     private fun exportTable() {
         if (dirty && !save(false)) return
@@ -287,10 +373,11 @@ class FoodTableActivity : Activity() {
             AlertDialog.Builder(this).setMessage(t("වගුවේ කෑම නැහැ.", "The table is empty.")).setPositiveButton(t("හරි", "OK"), null).show()
             return
         }
-        val sb = StringBuilder("\uFEFF")   // so Excel reads Sinhala letters right
+        val sb = StringBuilder("﻿")   // so Excel reads Sinhala letters right
         sb.append(HEADER.joinToString(",")).append("\r\n")
         for (f in foods) {
-            sb.append(listOf(csv(f.name), f.unit, n(f.kcal), n(f.protein), n(f.carbs), n(f.fat), n(f.sugar), csv(f.nameEn)).joinToString(","))
+            sb.append(listOf(csv(f.name), f.unit, n(f.kcal), n(f.protein), n(f.carbs), n(f.fat), n(f.sugar), csv(f.nameEn),
+                n(f.fibre), n(f.gi), n(f.piece), csv(f.pieceName)).joinToString(","))
                 .append("\r\n")
         }
         try {
@@ -355,41 +442,104 @@ class FoodTableActivity : Activity() {
         return out
     }
 
-    /** Same name (or same English name) = replace its values. New name = add. Nothing is deleted. */
+
+    /** One food read from a CSV file. fibre / gi are null when the file has no such column. */
+    private class In(
+        val name: String, val unit: String, val kcal: Double, val protein: Double, val carbs: Double,
+        val fat: Double, val sugar: Double, val en: String, val fibre: Double?, val gi: Double?,
+        val piece: Double?, val pieceName: String
+    )
+
+    /** Read the file. Columns are found by the header line; files without one use the LifeTrack order. */
     private fun importCsv(text: String) {
-        val all = FoodStore.foods(this)
-        var next = FoodStore.nextId(all)
-        var replaced = 0; var added = 0; var skipped = 0
-        fun key(s: String) = s.trim().lowercase().replace(Regex("\\s+"), " ")
-        for (raw in text.lines()) {
-            val line = raw.trim()
-            if (line.isEmpty()) continue
+        val lines = text.lines().map { it.trim() }.filter { it.isNotEmpty() }
+        var col = HEADER.withIndex().associate { it.value to it.index }
+        val items = mutableListOf<In>()
+        var skipped = 0
+        for (line in lines) {
             val c = splitCsv(line)
-            val name = c.getOrNull(0)?.removePrefix("📦 ")?.trim() ?: ""
-            val kcal = c.getOrNull(2)?.replace(",", "")?.toDoubleOrNull()
-            if (name.isEmpty() || kcal == null) { if (name.lowercase() != "name") skipped++; continue }   // header or broken row
-            fun v(i: Int) = c.getOrNull(i)?.toDoubleOrNull()?.coerceAtLeast(0.0) ?: 0.0
-            val unit = if (c.getOrNull(1)?.trim()?.lowercase() == "ml") "ml" else "g"
-            val en = c.getOrNull(7)?.trim() ?: ""
-            val same = all.firstOrNull { key(it.name) == key(name) || (en.isNotEmpty() && key(it.nameEn) == key(en)) }
-            if (same != null) {
-                same.kcal = kcal.coerceAtLeast(0.0); same.protein = v(3); same.carbs = v(4); same.fat = v(5); same.sugar = v(6)
-                if (same.per100) same.unit = unit
-                if (en.isNotEmpty()) same.nameEn = en
-                same.per100 = true
-                replaced++
+            val first = c.getOrNull(0)?.trim()?.lowercase() ?: ""
+            if (first == "name") {   // header line: use its column names
+                col = c.withIndex().associate { it.value.trim().lowercase().replace("fiber", "fibre") to it.index }
+                continue
+            }
+            fun s(k: String) = col[k]?.let { c.getOrNull(it) }?.trim() ?: ""
+            fun v(k: String) = s(k).replace(",", "").toDoubleOrNull()?.coerceAtLeast(0.0)
+            fun has(k: String) = col[k]?.let { it < c.size } == true   // older files have no fibre / GI column
+            val name = s("name").removePrefix("📦 ").trim()
+            val kcal = v("kcal")
+            if (name.isEmpty() || kcal == null) { skipped++; continue }   // broken row
+            items += In(
+                name, if (s("unit").lowercase() == "ml") "ml" else "g", kcal,
+                v("protein") ?: 0.0, v("carbs") ?: 0.0, v("fat") ?: 0.0, v("sugar") ?: 0.0, s("name_en"),
+                if (has("fibre")) v("fibre") ?: 0.0 else null,
+                if (has("gi")) (v("gi")?.takeIf { it > 0 } ?: Double.NaN) else null,
+                if (has("piece_g")) (v("piece_g")?.takeIf { it > 0 } ?: Double.NaN) else null,
+                s("piece_name")
+            )
+        }
+        if (items.isEmpty()) { showImported(0, 0, 0, skipped); return }
+
+        val all = FoodStore.foods(this)
+        val byName = HashMap<String, FoodStore.Food>()
+        for (f in all) {
+            byName.putIfAbsent("si:" + key(f.name), f)
+            if (f.nameEn.isNotEmpty()) byName.putIfAbsent("en:" + key(f.nameEn), f)
+        }
+        fun same(x: In) = byName["si:" + key(x.name)] ?: (if (x.en.isNotEmpty()) byName["en:" + key(x.en)] else null)
+        val matching = items.count { same(it) != null }
+
+        if (matching == 0) { applyImport(items, all, ::same, true); return }
+        // the user may have set his own values for some foods: ask before changing them
+        AlertDialog.Builder(this)
+            .setTitle(t("එකම නමින් කෑම $matching ක් දැනටමත් තියෙනවා", "$matching foods already in your table"))
+            .setMessage(t(
+                "ඔයා දාපු අගයන් තියාගන්නද, නැත්නම් file එකේ අගයන් දාන්නද? අලුත් කෑම දෙකේදීම එකතු වෙනවා.",
+                "Keep your own values for these, or use the values in the file? New foods are added either way."))
+            .setPositiveButton(t("මගේ අගයන් තියාගන්න", "Keep mine")) { _, _ -> applyImport(items, all, ::same, false) }
+            .setNegativeButton(t("File එකේ අගයන් දාන්න", "Use the file")) { _, _ -> applyImport(items, all, ::same, true) }
+            .setNeutralButton(t("අවලංගු", "Cancel"), null)
+            .show()
+    }
+
+    private fun applyImport(items: List<In>, all: MutableList<FoodStore.Food>, same: (In) -> FoodStore.Food?, replace: Boolean) {
+        var next = FoodStore.nextId(all)
+        var replaced = 0; var added = 0; var kept = 0
+        val addedNow = HashMap<String, FoodStore.Food>()   // the same name twice in one file: the last one wins
+        for (x in items) {
+            val old = same(x) ?: addedNow["si:" + key(x.name)]
+            if (old != null) {
+                if (!replace && addedNow["si:" + key(x.name)] !== old) { kept++; continue }
+                old.kcal = x.kcal; old.protein = x.protein; old.carbs = x.carbs; old.fat = x.fat; old.sugar = x.sugar
+                if (x.fibre != null) old.fibre = x.fibre
+                if (x.gi != null) old.gi = x.gi
+                if (x.piece != null) { old.piece = x.piece; old.pieceName = x.pieceName }
+                if (old.per100) old.unit = x.unit
+                if (x.en.isNotEmpty()) old.nameEn = x.en
+                old.per100 = true
+                if (addedNow["si:" + key(x.name)] !== old) replaced++
             } else {
-                all += FoodStore.Food(next++, name, kcal.coerceAtLeast(0.0), v(3), v(4), v(5), v(6), per100 = true, unit = unit, nameEn = en)
+                val f = FoodStore.Food(next++, x.name, x.kcal, x.protein, x.carbs, x.fat, x.sugar,
+                    per100 = true, unit = x.unit, nameEn = x.en, gi = x.gi ?: Double.NaN,
+                    piece = x.piece ?: Double.NaN, pieceName = x.pieceName)
+                if (x.fibre != null) f.fibre = x.fibre
+                all += f
+                addedNow["si:" + key(x.name)] = f
                 added++
             }
         }
         if (replaced + added > 0) FoodStore.saveFoods(this, all)
+        showImported(added, replaced, kept, 0)
+    }
+
+    private fun showImported(added: Int, replaced: Int, kept: Int, skipped: Int) {
         AlertDialog.Builder(this)
             .setTitle(t("Import කළා", "Imported"))
             .setMessage(
-                if (replaced + added == 0) t("මේ file එකේ කෑම හම්බවුණේ නැහැ. LifeTrack එකෙන් export කරපු CSV file එකක් තෝරන්න.",
+                if (added + replaced + kept == 0) t("මේ file එකේ කෑම හම්බවුණේ නැහැ. LifeTrack එකෙන් export කරපු CSV file එකක් තෝරන්න.",
                     "No foods found in this file. Choose a CSV file exported from LifeTrack.")
-                else t("අලුතින් එකතු වුණා: $added\nඑකම නමින් තිබුණු නිසා අගයන් මාරු වුණා: $replaced", "Added: $added\nReplaced (same name): $replaced") +
+                else t("අලුතින් එකතු වුණා: $added\nඑකම නමින් තිබුණු නිසා අගයන් මාරු වුණා: $replaced\nඔයාගේ අගයන් තියාගත්තා: $kept",
+                    "Added: $added\nReplaced (same name): $replaced\nKept yours: $kept") +
                     (if (skipped > 0) t("\nකියවන්න බැරි වුණු පේළි: $skipped", "\nRows that could not be read: $skipped") else "")
             )
             .setPositiveButton(t("හරි", "OK")) { _, _ -> recreate() }

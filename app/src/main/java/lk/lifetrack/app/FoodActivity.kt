@@ -57,6 +57,13 @@ class FoodActivity : Activity() {
     private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
     private fun t(si: String, en: String) = L.t(si, en)
 
+    /** Low / medium / high glycaemic index, the usual 55 and 70 limits. */
+    private fun giWord(gi: Double): String = when {
+        gi < 56 -> t("(අඩු)", "(low)")
+        gi < 70 -> t("(මධ්‍යම)", "(medium)")
+        else -> t("(ඉහළ)", "(high)")
+    }
+
     private fun num(v: Double): String =
         if (v == Math.floor(v)) String.format(Locale.US, "%,.0f", v) else String.format(Locale.US, "%.1f", v)
 
@@ -231,7 +238,7 @@ class FoodActivity : Activity() {
     }
 
     private fun amountText(e: FoodStore.Entry): String =
-        if (e.per100) "${num(r1(e.qty * 100))} ${e.unit}" else "× ${num(e.qty)}"
+        if (e.per100) (FoodStore.countText(e)?.let { "$it  ·  " } ?: "") + "${num(r1(e.qty * 100))} ${e.unit}" else "× ${num(e.qty)}"
 
     private var waterUpdate: () -> Unit = {}
     private lateinit var favBox: FlowLayout
@@ -601,7 +608,8 @@ class FoodActivity : Activity() {
                         v.findViewById<TextView>(android.R.id.text1).apply { setTextColor(fg); textSize = 16f }
                         v.findViewById<TextView>(android.R.id.text2).apply {
                             setTextColor(sub)
-                            text = if (f.per100) "100${f.unit} = ${Math.round(f.kcal)} kcal" else "${Math.round(f.kcal)} kcal"
+                            text = (if (f.per100) "100${f.unit} = ${Math.round(f.kcal)} kcal" else "${Math.round(f.kcal)} kcal") +
+                                (if (f.gi.isNaN()) "" else "  ·  GI ${Math.round(f.gi)}")
                         }
                         return v
                     }
@@ -624,35 +632,83 @@ class FoodActivity : Activity() {
                 setPadding(0, dp(6), 0, dp(10)); setOnClickListener { list("") }
             })
             holder.addView(label(f.show(), 18f, fg, true))
-            holder.addView(label(if (per) "100${f.unit} = ${Math.round(f.kcal)} kcal" else "1 = ${Math.round(f.kcal)} kcal", 12f, sub))
+            holder.addView(label((if (per) "100${f.unit} = ${Math.round(f.kcal)} kcal" else "1 = ${Math.round(f.kcal)} kcal") +
+                (if (f.gi.isNaN()) "" else "  ·  GI ${Math.round(f.gi)} " + giWord(f.gi)), 12f, sub))
 
-            val amt = numberEdit("", unit).apply { textSize = 20f }
+            // countable foods (egg, biscuit, bun ...): type how many, the app works out the grams
+            val pc = if (per && !f.piece.isNaN() && f.piece > 0) f.piece else 0.0
+            var byCount = pc > 0
+            val pcName = FoodStore.pieceWord(f.pieceName)
+            fun unitNow() = if (byCount) pcName else unit
+
+            val amt = numberEdit("", unitNow()).apply { textSize = 20f }
+            val unitLabel = label(unitNow(), 16f, sub).apply { setPadding(dp(8), 0, 0, 0) }
             val live = label("", 13f, orange, true)
+            fun typed() = amt.text.toString().toDoubleOrNull() ?: 0.0
+            /** grams / ml (per-100 foods) or servings (old foods) for what is typed now. */
+            fun amountNow() = if (byCount) typed() * pc else typed()
             fun update() {
-                val a = amt.text.toString().toDoubleOrNull() ?: 0.0
+                val a = amountNow()
                 val q = if (per) a / 100.0 else a
-                live.text = if (a > 0) "≈ ${Math.round(f.kcal * q)} kcal   ·   ${t("ප්‍රෝටීන්", "Protein")} ${Math.round(f.protein * q)}g   ·   ${t("සීනි", "Sugar")} ${Math.round(f.sugar * q)}g" else ""
+                live.text = if (a > 0) (if (byCount) "= ${num(r1(a))} ${f.unit}   ·   " else "") +
+                    "≈ ${Math.round(f.kcal * q)} kcal   ·   ${t("ප්‍රෝටීන්", "Protein")} ${Math.round(f.protein * q)}g   ·   ${t("සීනි", "Sugar")} ${Math.round(f.sugar * q)}g" +
+                    (if (f.fibre > 0) "   ·   ${t("තන්තු", "Fibre")} ${Math.round(f.fibre * q)}g" else "") else ""
             }
+            fun setAmount(grams: Double) {
+                amt.setText(num(r1(if (byCount) grams / pc else grams)))
+                amt.setSelection(amt.text.length)
+            }
+
+            var buildChips: () -> Unit = {}
+            var afterMode: (Double) -> Unit = {}
+
+            // switch between "how many" and grams
+            if (pc > 0) {
+                val modeRow = FlowLayout(this).apply { setPadding(0, dp(10), 0, 0) }
+                holder.addView(modeRow)
+                fun drawModes() {
+                    modeRow.removeAllViews()
+                    modeRow.addView(pill(t("🔢 ගණනින්", "🔢 By count"), byCount) {
+                        if (!byCount) { val g = amountNow(); byCount = true; afterMode(g) }
+                    })
+                    modeRow.addView(pill(t("⚖ ${f.unit} වලින්", "⚖ In ${f.unit}"), !byCount) {
+                        if (byCount) { val g = amountNow(); byCount = false; afterMode(g) }
+                    })
+                    modeRow.addView(label(t("  1ක් = ${num(pc)} ${f.unit}", "  1 = ${num(pc)} ${f.unit}"), 12f, sub))
+                }
+                afterMode = { g -> drawModes(); unitLabel.text = unitNow(); amt.hint = unitNow(); buildChips(); if (g > 0) setAmount(g) else amt.setText(""); update() }
+                drawModes()
+            }
+
             // quick choices: own measures (tap again = one more), then round amounts
             val chips = FlowLayout(this).apply { setPadding(0, dp(12), 0, dp(4)) }
             var lastKey = ""; var count = 0
             fun choose(key: String, one: Double) {
                 count = if (key == lastKey) count + 1 else 1
                 lastKey = key
-                amt.setText(num(r1(one * count)))
-                amt.setSelection(amt.text.length)
+                setAmount(one * count)
             }
-            for (m in f.measures) {
-                chips.addView(pill("🥄 ${mName(m)} · ${num(m.amount)}${f.unit}") { choose("m" + m.name, m.amount) })
+            buildChips = {
+                chips.removeAllViews()
+                if (byCount) {
+                    for (c in listOf(1.0, 2.0, 3.0, 4.0, 5.0, 6.0))
+                        chips.addView(pill("${num(c)} $pcName") { lastKey = ""; setAmount(c * pc) })
+                } else {
+                    for (m in f.measures) {
+                        chips.addView(pill("🥄 ${mName(m)} · ${num(m.amount)}${f.unit}") { choose("m" + m.name, m.amount) })
+                    }
+                    val presets = if (per) listOf(50.0, 100.0, 150.0, 200.0, 250.0) else listOf(0.5, 1.0, 1.5, 2.0)
+                    for (v in presets) chips.addView(pill(if (per) "${num(v)}${f.unit}" else "× ${num(v)}") { lastKey = ""; amt.setText(num(v)); amt.setSelection(amt.text.length) })
+                }
+                Unit
             }
-            val presets = if (per) listOf(50.0, 100.0, 150.0, 200.0, 250.0) else listOf(0.5, 1.0, 1.5, 2.0)
-            for (v in presets) chips.addView(pill(if (per) "${num(v)}${f.unit}" else "× ${num(v)}") { lastKey = ""; amt.setText(num(v)); amt.setSelection(amt.text.length) })
+            buildChips()
             holder.addView(chips)
-            if (per) holder.addView(label(t("🥄 මිනුම දෙපාරක් ඔබුවොත් දෙගුණයක් වෙනවා.", "🥄 Tap a measure twice for two."), 11f, sub))
+            if (per && !byCount && f.measures.isNotEmpty()) holder.addView(label(t("🥄 මිනුම දෙපාරක් ඔබුවොත් දෙගුණයක් වෙනවා.", "🥄 Tap a measure twice for two."), 11f, sub))
 
             val row = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL; setPadding(0, dp(10), 0, 0) }
             row.addView(amt, LinearLayout.LayoutParams(0, -2, 1f))
-            row.addView(label(unit, 16f, sub).apply { setPadding(dp(8), 0, 0, 0) })
+            row.addView(unitLabel)
             holder.addView(row)
             holder.addView(live)
             amt.addTextChangedListener(object : TextWatcher {
@@ -661,8 +717,10 @@ class FoodActivity : Activity() {
                 override fun afterTextChanged(s: Editable?) { amt.error = null; update() }
             })
             // start with the usual amount if there is one
-            FoodStore.favs(this).firstOrNull { it.foodId == f.id }?.let { amt.setText(num(it.amount)) }
-                ?: f.measures.firstOrNull()?.let { amt.setText(num(it.amount)); lastKey = "m" + it.name; count = 1 }
+            val usual = FoodStore.favs(this).firstOrNull { it.foodId == f.id }
+            if (usual != null) setAmount(usual.amount)
+            else if (byCount) amt.setText("1")
+            else f.measures.firstOrNull()?.let { amt.setText(num(it.amount)); lastKey = "m" + it.name; count = 1 }
             update()
 
             if (per) holder.addView(label(t("+ මගේ මිනුමක් හදන්න (හැන්ද, කෝප්පය ...)", "+ Make my own measure (spoon, cup ...)"), 13f, accent).apply {
@@ -673,8 +731,8 @@ class FoodActivity : Activity() {
             }
             if (!favMode) holder.addView(favBoxCheck)
             holder.addView(bigButton(if (favMode) t("⭐ ප්‍රියතම වලට දාන්න", "⭐ Keep as favourite") else t("එකතු කරන්න", "Add"), true) {
-                val a = amt.text.toString().toDoubleOrNull()
-                if (a == null || a <= 0) { amt.error = t("ප්‍රමාණය දාන්න", "Enter an amount"); return@bigButton }
+                if (amt.text.toString().toDoubleOrNull() == null || amountNow() <= 0) { amt.error = t("ප්‍රමාණය දාන්න", "Enter an amount"); return@bigButton }
+                val a = amountNow()   // grams / ml, or servings for old foods
                 if (favMode || favBoxCheck.isChecked) FoodStore.addFav(this, f.id, r1(a))
                 if (!favMode) FoodStore.add(this, day, f, if (per) a / 100.0 else a)
                 dlg.dismiss()

@@ -63,9 +63,20 @@ object FoodStore {
         var extras: MutableList<Nutrient> = mutableListOf(),
         var nameEn: String = "",
         var measures: MutableList<Measure> = mutableListOf(),
-        var packaged: Boolean = false
+        var packaged: Boolean = false,
+        var gi: Double = Double.NaN,   // glycaemic index; NaN = not known. Not added up in day totals.
+        var piece: Double = Double.NaN,   // g / ml in one piece (egg, biscuit, bun ...); NaN = not counted
+        var pieceName: String = ""        // "බිත්තර / eggs"
     ) {
         fun show(): String = if (L.en && nameEn.isNotEmpty()) nameEn else name
+
+        /** Fibre in g (kept with the other label nutrients, so day totals count it). */
+        var fibre: Double
+            get() = extras.firstOrNull { it.key == "fibre" && it.unit == "g" }?.value ?: 0.0
+            set(v) {
+                extras.removeAll { it.key == "fibre" && it.unit == "g" }
+                if (v > 0) extras.add(Nutrient("fibre", "", v, "g"))
+            }
     }
 
     /** qty = number of servings, or (for per100 food) amount / 100. */
@@ -76,7 +87,8 @@ object FoodStore {
         val per100: Boolean = false, val unit: String = "g",
         val time: String = "", val packId: Long = -1L,
         val extras: List<Nutrient> = emptyList(),
-        val nameEn: String = ""
+        val nameEn: String = "",
+        val piece: Double = Double.NaN, val pieceName: String = ""
     ) {
         fun show(): String = if (L.en && nameEn.isNotEmpty()) nameEn else name
     }
@@ -120,7 +132,9 @@ object FoodStore {
                 o.optDouble("pk", Double.NaN), o.optDouble("sv", Double.NaN),
                 extrasFrom(o.optJSONArray("x")),
                 o.optString("ne", ""), ms,
-                o.optBoolean("pkd", o.optBoolean("h", false) && !o.has("ne") && o.optLong("id") > OLD_DEFAULTS)
+                o.optBoolean("pkd", o.optBoolean("h", false) && !o.has("ne") && o.optLong("id") > OLD_DEFAULTS),
+                o.optDouble("gi", Double.NaN),
+                o.optDouble("pc", Double.NaN), o.optString("pcn", "")
             )
         }
         // version 2: per-100 g foods. Replace the first per-serving list with the new separate foods.
@@ -151,6 +165,9 @@ object FoodStore {
             if (!f.pack.isNaN()) o.put("pk", f.pack)
             if (!f.serving.isNaN()) o.put("sv", f.serving)
             if (f.extras.isNotEmpty()) o.put("x", extrasToJson(f.extras))
+            if (!f.gi.isNaN()) o.put("gi", f.gi)
+            if (!f.piece.isNaN()) o.put("pc", f.piece)
+            if (f.pieceName.isNotEmpty()) o.put("pcn", f.pieceName)
             if (f.measures.isNotEmpty()) {
                 val a = JSONArray()
                 for (m in f.measures) a.put(JSONObject().put("n", m.name).put("a", m.amount))
@@ -184,7 +201,8 @@ object FoodStore {
                 o.optBoolean("h", false), o.optString("un", "g"),
                 o.optString("t", ""), o.optLong("pid", -1L),
                 extrasFrom(o.optJSONArray("x")),
-                o.optString("ne", "")
+                o.optString("ne", ""),
+                o.optDouble("pc", Double.NaN), o.optString("pcn", "")
             )
         }
         return out
@@ -199,9 +217,28 @@ object FoodStore {
                 .put("t", e.time).put("pid", e.packId)
             if (e.nameEn.isNotEmpty()) o.put("ne", e.nameEn)
             if (e.extras.isNotEmpty()) o.put("x", extrasToJson(e.extras))
+            if (!e.piece.isNaN()) o.put("pc", e.piece)
+            if (e.pieceName.isNotEmpty()) o.put("pcn", e.pieceName)
             arr.put(o)
         }
         StepStore.prefs(c).edit().putString(dayKey(d), arr.toString()).apply()
+    }
+
+    /** "බිත්තර / eggs" -> the word for the current language. Empty -> pieces. */
+    fun pieceWord(both: String): String {
+        if (both.isBlank()) return L.t("ගණන", "pcs")
+        val p = both.split(" / ")
+        return if (p.size == 2) (if (L.en) p[1].trim() else p[0].trim()) else both.trim()
+    }
+
+    /** "2 බිත්තර" for a counted food, or null. */
+    fun countText(e: Entry): String? {
+        if (!e.per100 || e.piece.isNaN() || e.piece <= 0) return null
+        val n = e.qty * 100 / e.piece
+        val r = Math.round(n * 2) / 2.0   // to the nearest half
+        if (r <= 0 || Math.abs(n - r) > 0.05) return null   // not a whole / half count: grams only
+        val s = if (r == Math.floor(r)) r.toLong().toString() else r.toString()
+        return "$s ${pieceWord(e.pieceName)}"
     }
 
     fun nowTime(): String = java.time.LocalTime.now().withSecond(0).withNano(0).toString()
@@ -209,7 +246,8 @@ object FoodStore {
     /** Add an amount in grams / ml of a food (per100), or servings for old per-serving foods. */
     fun add(c: Context, d: LocalDate, f: Food, qty: Double, packId: Long = -1L) {
         val list = entries(c, d)
-        list += Entry(f.name, f.kcal, f.protein, f.carbs, f.fat, f.sugar, qty, f.per100, f.unit, nowTime(), packId, f.extras, f.nameEn)
+        list += Entry(f.name, f.kcal, f.protein, f.carbs, f.fat, f.sugar, qty, f.per100, f.unit, nowTime(), packId, f.extras, f.nameEn,
+            f.piece, f.pieceName)
         saveEntries(c, d, list)
     }
 
