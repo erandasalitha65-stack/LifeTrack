@@ -166,6 +166,29 @@ class SettingsActivity : Activity() {
         })
         col.addView(bat)
 
+        // salt added while cooking (mess / home food)
+        col.addView(section(L.t("උයද්දි දාන ලුණු", "Salt added in cooking")))
+        val sc = Ui.card(this)
+        sc.addView(Ui.text(this, L.t(
+            "කරි වගේ උයපු කෑම වල ලුණු ප්‍රමාණය (කෑමේ බරින් %). ලුණු වැඩියි වගේ දැනෙනවා නම් \"වැඩි\" තෝරන්න. මේක ඇස්තමේන්තුවක් පමණි.",
+            "Salt in cooked food such as curries (% of the food's weight). Choose \"High\" if the food tastes salty. An estimate only."),
+            12f, Ui.SUB).apply { setPadding(0, 0, 0, dp(6)) })
+        val levels = listOf(Salt.LOW to L.t("අඩු (1%)", "Low (1%)"), Salt.NORMAL to L.t("සාමාන්‍ය (1.3%)", "Normal (1.3%)"),
+            Salt.HIGH to L.t("වැඩි (1.8%)", "High (1.8%)"))
+        val rg = android.widget.RadioGroup(this)
+        levels.forEachIndexed { i, (v, name) ->
+            rg.addView(android.widget.RadioButton(this).apply {
+                id = 2000 + i
+                text = name
+                setTextColor(Ui.FG)
+                buttonTintList = android.content.res.ColorStateList.valueOf(Ui.PEACH)
+            })
+            if (Math.abs(Salt.pct - v) < 0.01) rg.check(2000 + i)
+        }
+        rg.setOnCheckedChangeListener { _, id -> levels.getOrNull(id - 2000)?.let { Salt.set(this, it.first) } }
+        sc.addView(rg)
+        col.addView(sc)
+
         // medical reports side by side with the food diary
         col.addView(section(L.t("වෛද්‍ය වාර්තා සහ කෑම", "Medical reports and food")))
         val lk = Ui.card(this)

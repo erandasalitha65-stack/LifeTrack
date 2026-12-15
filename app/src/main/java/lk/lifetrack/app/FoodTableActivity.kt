@@ -399,7 +399,14 @@ class FoodTableActivity : Activity() {
     // ---------- export / import (CSV: opens in Excel too) ----------
 
     private val REQ_IMPORT = 61
-    private val HEADER = listOf("name", "unit", "kcal", "protein", "carbs", "fat", "sugar", "name_en", "fibre", "gi", "piece_g", "piece_name")
+    private val HEADER = listOf("name", "unit", "kcal", "protein", "carbs", "fat", "sugar", "name_en", "fibre", "gi", "piece_g", "piece_name", "salt_f")
+
+    /** Extra nutrients written as columns "key_unit" (from the Sri Lanka food tables). */
+    private val EXTRA_COLS = listOf("sodium_mg", "potassium_mg", "calcium_mg", "iron_mg", "magnesium_mg", "zinc_mg",
+        "sat_fat_g", "cholesterol_mg", "vit_a_ug", "vit_c_mg", "folate_ug")
+    private val EXTRA_COL = Regex("^([a-z][a-z0-9_]*)_(mg|g|ug|mcg)$")
+    private fun unitOf(u: String) = if (u == "ug" || u == "mcg") "µg" else u
+    private fun colOf(n: FoodStore.Nutrient) = n.key + "_" + (if (n.unit == "µg") "ug" else n.unit)
 
     private fun csv(s: String): String =
         if (s.any { it == ',' || it == '"' || it == '\n' || it == ';' || it == '\t' }) "\"" + s.replace("\"", "\"\"") + "\"" else s
@@ -414,10 +421,12 @@ class FoodTableActivity : Activity() {
             return
         }
         val sb = StringBuilder("﻿")   // so Excel reads Sinhala letters right
-        sb.append(HEADER.joinToString(",")).append("\r\n")
+        sb.append((HEADER + EXTRA_COLS).joinToString(",")).append("\r\n")
         for (f in foods) {
             sb.append(listOf(csv(f.name), f.unit, n(f.kcal), n(f.protein), n(f.carbs), n(f.fat), n(f.sugar), csv(f.nameEn),
-                n(f.fibre), n(f.gi), n(f.piece), csv(f.pieceName)).joinToString(","))
+                n(f.fibre), n(f.gi), n(f.piece), csv(f.pieceName), n(f.saltF)).plus(
+                    EXTRA_COLS.map { col -> f.extras.firstOrNull { colOf(it) == col }?.let { n(it.value) } ?: "" }
+                ).joinToString(","))
                 .append("\r\n")
         }
         try {
@@ -487,7 +496,9 @@ class FoodTableActivity : Activity() {
     private class In(
         val name: String, val unit: String, val kcal: Double, val protein: Double, val carbs: Double,
         val fat: Double, val sugar: Double, val en: String, val fibre: Double?, val gi: Double?,
-        val piece: Double?, val pieceName: String
+        val piece: Double?, val pieceName: String,
+        val extras: List<FoodStore.Nutrient>,
+        val saltF: Double?
     )
 
     /** Read the file. Columns are found by the header line; files without one use the LifeTrack order. */
@@ -515,7 +526,15 @@ class FoodTableActivity : Activity() {
                 if (has("fibre")) v("fibre") ?: 0.0 else null,
                 if (has("gi")) (v("gi")?.takeIf { it > 0 } ?: Double.NaN) else null,
                 if (has("piece_g")) (v("piece_g")?.takeIf { it > 0 } ?: Double.NaN) else null,
-                s("piece_name")
+                s("piece_name"),
+                // every other "key_unit" column with a number: an extra nutrient (sodium_mg, vit_c_mg ...)
+                col.mapNotNull { (cn, i) ->
+                    val m = EXTRA_COL.matchEntire(cn) ?: return@mapNotNull null
+                    if (cn == "piece_g") return@mapNotNull null
+                    val value = c.getOrNull(i)?.trim()?.replace(",", "")?.toDoubleOrNull() ?: return@mapNotNull null
+                    FoodStore.Nutrient(m.groupValues[1], "", value.coerceAtLeast(0.0), unitOf(m.groupValues[2]))
+                },
+                if (has("salt_f")) (v("salt_f")?.takeIf { it > 0 } ?: Double.NaN) else null
             )
         }
         if (items.isEmpty()) { showImported(0, 0, 0, skipped); return }
@@ -554,6 +573,11 @@ class FoodTableActivity : Activity() {
                 if (x.fibre != null) old.fibre = x.fibre
                 if (x.gi != null) old.gi = x.gi
                 if (x.piece != null) { old.piece = x.piece; old.pieceName = x.pieceName }
+                if (x.saltF != null) old.saltF = x.saltF
+                for (n in x.extras) {
+                    old.extras.removeAll { it.key == n.key && it.unit == n.unit }
+                    old.extras.add(n)
+                }
                 if (old.per100) old.unit = x.unit
                 if (x.en.isNotEmpty()) old.nameEn = x.en
                 old.per100 = true
@@ -561,7 +585,8 @@ class FoodTableActivity : Activity() {
             } else {
                 val f = FoodStore.Food(next++, x.name, x.kcal, x.protein, x.carbs, x.fat, x.sugar,
                     per100 = true, unit = x.unit, nameEn = x.en, gi = x.gi ?: Double.NaN,
-                    piece = x.piece ?: Double.NaN, pieceName = x.pieceName)
+                    piece = x.piece ?: Double.NaN, pieceName = x.pieceName, saltF = x.saltF ?: Double.NaN)
+                f.extras.addAll(x.extras)
                 if (x.fibre != null) f.fibre = x.fibre
                 all += f
                 addedNow["si:" + key(x.name)] = f

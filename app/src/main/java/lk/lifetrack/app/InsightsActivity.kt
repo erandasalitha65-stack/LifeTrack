@@ -189,6 +189,16 @@ class InsightsActivity : Activity() {
         bar(t, prot / proteinMax, protColor)
         rangeLine(t, L.t("සාමාන්‍ය පරාසය: ${r(proteinTarget)} – ${r(proteinMax)} g  (බර kg එකකට 0.8 – 2.0 g)",
             "Normal range: ${r(proteinTarget)} – ${r(proteinMax)} g  (0.8 – 2.0 g per kg of body weight)"))
+        // sodium: food values + the cooking-salt estimate from Settings
+        val na = FoodStore.sodium(FoodStore.entries(this, today))
+        if (na > 0) {
+            val naColor = if (na > Salt.DAY_LIMIT_MG) orange else green
+            row(t, L.t("🧂 සෝඩියම් (ලුණු)", "🧂 Sodium (salt)"), "${f(r(na))} mg   " + rangeWord(na, 0.0, Salt.DAY_LIMIT_MG), naColor)
+            bar(t, na / Salt.DAY_LIMIT_MG, naColor)
+            rangeLine(t, L.t(
+                "සාමාන්‍ය පරාසය: 2,000 mg ට අඩුවෙන් (ලුණු 5 g)  ·  උයද්දි දාන ලුණු ${Salt.pct}% ලෙස ඇස්තමේන්තු කළා (Settings)",
+                "Normal range: under 2,000 mg (5 g salt)  ·  cooking salt estimated at ${Salt.pct}% (Settings)"))
+        }
         t.addView(label(L.t("නිරෝගී වැඩිහිටියන්ට. වකුගඩු රෝග වගේ තත්ත්වයක් තියෙනවා නම් දොස්තර කියන ප්‍රමාණය බලන්න.",
             "For healthy adults. With a condition such as kidney disease, follow your doctor's amount."), 11f, sub))
         content.addView(t)

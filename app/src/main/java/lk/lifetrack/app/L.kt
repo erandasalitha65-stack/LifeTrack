@@ -10,6 +10,7 @@ object L {
 
     fun load(c: Context) {
         en = StepStore.prefs(c).getString(KEY_LANG, "si") == "en"
+        Salt.load(c)
     }
 
     fun set(c: Context, english: Boolean) {

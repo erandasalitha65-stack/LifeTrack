@@ -66,7 +66,8 @@ object FoodStore {
         var packaged: Boolean = false,
         var gi: Double = Double.NaN,   // glycaemic index; NaN = not known. Not added up in day totals.
         var piece: Double = Double.NaN,   // g / ml in one piece (egg, biscuit, bun ...); NaN = not counted
-        var pieceName: String = ""        // "බිත්තර / eggs"
+        var pieceName: String = "",       // "බිත්තර / eggs"
+        var saltF: Double = Double.NaN    // cooking-salt factor (see Salt); NaN = no salt added in cooking
     ) {
         fun show(): String = if (L.en && nameEn.isNotEmpty()) nameEn else name
 
@@ -88,7 +89,8 @@ object FoodStore {
         val time: String = "", val packId: Long = -1L,
         val extras: List<Nutrient> = emptyList(),
         val nameEn: String = "",
-        val piece: Double = Double.NaN, val pieceName: String = ""
+        val piece: Double = Double.NaN, val pieceName: String = "",
+        val saltF: Double = Double.NaN
     ) {
         fun show(): String = if (L.en && nameEn.isNotEmpty()) nameEn else name
     }
@@ -134,7 +136,8 @@ object FoodStore {
                 o.optString("ne", ""), ms,
                 o.optBoolean("pkd", o.optBoolean("h", false) && !o.has("ne") && o.optLong("id") > OLD_DEFAULTS),
                 o.optDouble("gi", Double.NaN),
-                o.optDouble("pc", Double.NaN), o.optString("pcn", "")
+                o.optDouble("pc", Double.NaN), o.optString("pcn", ""),
+                o.optDouble("sf", Double.NaN)
             )
         }
         // version 2: per-100 g foods. Replace the first per-serving list with the new separate foods.
@@ -168,6 +171,7 @@ object FoodStore {
             if (!f.gi.isNaN()) o.put("gi", f.gi)
             if (!f.piece.isNaN()) o.put("pc", f.piece)
             if (f.pieceName.isNotEmpty()) o.put("pcn", f.pieceName)
+            if (!f.saltF.isNaN()) o.put("sf", f.saltF)
             if (f.measures.isNotEmpty()) {
                 val a = JSONArray()
                 for (m in f.measures) a.put(JSONObject().put("n", m.name).put("a", m.amount))
@@ -202,7 +206,8 @@ object FoodStore {
                 o.optString("t", ""), o.optLong("pid", -1L),
                 extrasFrom(o.optJSONArray("x")),
                 o.optString("ne", ""),
-                o.optDouble("pc", Double.NaN), o.optString("pcn", "")
+                o.optDouble("pc", Double.NaN), o.optString("pcn", ""),
+                o.optDouble("sf", Double.NaN)
             )
         }
         return out
@@ -219,6 +224,7 @@ object FoodStore {
             if (e.extras.isNotEmpty()) o.put("x", extrasToJson(e.extras))
             if (!e.piece.isNaN()) o.put("pc", e.piece)
             if (e.pieceName.isNotEmpty()) o.put("pcn", e.pieceName)
+            if (!e.saltF.isNaN()) o.put("sf", e.saltF)
             arr.put(o)
         }
         StepStore.prefs(c).edit().putString(dayKey(d), arr.toString()).apply()
@@ -247,7 +253,7 @@ object FoodStore {
     fun add(c: Context, d: LocalDate, f: Food, qty: Double, packId: Long = -1L) {
         val list = entries(c, d)
         list += Entry(f.name, f.kcal, f.protein, f.carbs, f.fat, f.sugar, qty, f.per100, f.unit, nowTime(), packId, f.extras, f.nameEn,
-            f.piece, f.pieceName)
+            f.piece, f.pieceName, f.saltF)
         saveEntries(c, d, list)
     }
 
@@ -345,8 +351,19 @@ object FoodStore {
                 n.value * e.qty, n.unit
             )
         }
+        // salt added while cooking: an estimate from the salt level in Settings
+        val cooked = list.sumOf { if (it.per100) Salt.addedSodium(it.qty, it.saltF) else 0.0 }
+        if (cooked > 0) {
+            val na = map["sodium|mg"] ?: map["sodium"]?.takeIf { it.unit == "mg" }
+            if (na != null) na.value += cooked
+            else map["sodium|mg"] = Nutrient("sodium", displayName("sodium"), cooked, "mg")
+        }
         return map.values.sortedBy { ORDER.indexOf(it.key).let { i -> if (i < 0) 999 else i } }
     }
+
+    /** Sodium (mg) for the day: from the foods' values plus the cooking-salt estimate. */
+    fun sodium(list: List<Entry>): Double =
+        allTotals(list).filter { it.key == "sodium" && it.unit == "mg" }.sumOf { it.value }
 
     /** [kcal, protein, carbs, fat, sugar] for the day. */
     fun totals(list: List<Entry>): DoubleArray {
