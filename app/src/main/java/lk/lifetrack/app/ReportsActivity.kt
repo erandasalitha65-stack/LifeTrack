@@ -137,6 +137,8 @@ class ReportsActivity : Activity() {
         // latest values, grouped
         latestBox.removeAllViews()
         var any = false
+        val link = FoodLink.on(this)
+        var linkShown = false
         for (g in ReportStore.GROUPS) {
             val inGroup = tests.filter { it.group == g && ReportStore.history(reports, it.id).isNotEmpty() }
             if (inGroup.isEmpty()) continue
@@ -158,11 +160,13 @@ class ReportsActivity : Activity() {
                 var info = L.t("පරාසය", "Range") + " ${ReportStore.rangeText(t)} ${t.unit}   ·   $date"
                 if (h.size >= 2) info += "   ·   " + L.t("කලින්", "Before") + ": ${h[h.size - 2].second}"
                 left.addView(label(info, 11f, sub))
+                if (link) FoodLink.line(this, t, date)?.let { left.addView(label(it, 11f, Ui.PEACH)); linkShown = true }
                 row.addView(left)
                 row.addView(label(value + statusTag(st), 16f, statusColor(st), true))
                 latestBox.addView(row)
             }
         }
+        if (linkShown) latestBox.addView(label(FoodLink.note(), 11f, sub).apply { setPadding(0, dp(10), 0, 0) })
         if (!any) latestBox.addView(label(L.t("තාම වාර්තා නැහැ. උඩ තියෙන බොත්තමෙන් එකතු කරන්න.", "No reports yet. Add one with the button above."), 14f, sub).apply {
             setPadding(0, dp(12), 0, 0)
         })
@@ -289,9 +293,11 @@ class ReportsActivity : Activity() {
 
     private fun historyDialog(t: ReportStore.Test) {
         val h = ReportStore.history(ReportStore.reports(this), t.id).reversed()
-        val lines = h.joinToString("\n") { (d, v) ->
+        val link = FoodLink.on(this) && FoodLink.rule(t) != null
+        val lines = h.joinToString(if (link) "\n\n" else "\n") { (d, v) ->
             val st = ReportStore.status(t, v)
-            "$d      $v ${t.unit}${statusTag(st)}"
+            "$d      $v ${t.unit}${statusTag(st)}" +
+                (if (link) FoodLink.line(this, t, d)?.let { "\n      $it" } ?: "" else "")
         }
         val box = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -316,6 +322,7 @@ class ReportsActivity : Activity() {
             box.addView(chart)
         }
         box.addView(label(lines, 14f, fg).apply { setPadding(0, dp(12), 0, 0); setLineSpacing(0f, 1.3f) })
+        if (link) box.addView(label(FoodLink.note(), 12f, sub).apply { setPadding(0, dp(12), 0, 0) })
         AlertDialog.Builder(this)
             .setTitle(t.name)
             .setView(ScrollView(this).apply { addView(box) })

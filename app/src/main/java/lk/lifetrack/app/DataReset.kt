@@ -21,7 +21,8 @@ object DataReset {
 
     enum class Item(val si: String, val en: String) {
         EATEN("කාපු කෑම සටහන්", "Food eaten (diary)"),
-        FOODS("කෑම ලැයිස්තුව (කෑම වගුව, ප්‍රියතම, පැකට්)", "Food list (food table, favourites, packets)"),
+        FOODS("කෑම ලැයිස්තුව (කෑම වගුවේ ඔයා දාපු / import කරපු කෑම)", "Food list (foods you typed or imported)"),
+        PACKAGED("📦 පැකට් ලේබල් photo වලින් ගත්ත කෑම සහ පැකට් (ආයෙත් ගන්න බැහැ)", "📦 Foods read from packet label photos, and packets (cannot be got back)"),
         STEPS("පියවර ඉතිහාසය", "Step history"),
         WALKS("GPS ඇවිදීම්", "GPS walks"),
         SLEEP("නින්ද", "Sleep"),
@@ -67,13 +68,23 @@ object DataReset {
             if (!inRange(d, range, today)) continue
             e.remove(k); n++
         }
-        // lists without days: removed whole
-        if (Item.FOODS in items) {
-            for (k in listOf("foods_json", "favs_json", "packs_json")) if (p.contains(k)) { e.remove(k); n++ }
-            e.putInt("foods_v", 3)   // start empty, no old ready-made list
-        }
         if (Item.REPORTS in items && p.contains("reports_json")) { e.remove("reports_json"); n++ }
         e.commit()
+
+        // food list: typed / imported foods and label-photo foods are ticked apart,
+        // because label foods cannot be made again without the packet
+        val delTyped = Item.FOODS in items
+        val delLabel = Item.PACKAGED in items
+        if (delTyped || delLabel) {
+            val foods = FoodStore.foods(c)
+            val keep = foods.filter { f -> !(if (f.packaged) delLabel else delTyped) }
+            n += foods.size - keep.size
+            FoodStore.saveFoods(c, keep)
+            // favourites and packets of deleted foods go too
+            val ids = keep.map { it.id }.toSet()
+            FoodStore.saveFavs(c, FoodStore.favs(c).filter { it.foodId in ids })
+            FoodStore.savePacks(c, FoodStore.packs(c).filter { it.foodId in ids && !delLabel })
+        }
         return n
     }
 
@@ -117,8 +128,8 @@ object DataReset {
         group.check(1000)
         box.addView(group)
         box.addView(Ui.text(a, L.t(
-            "කාලය අදාළ වෙන්නේ දවස් අනුව තියෙන දේවල් වලට. කෑම ලැයිස්තුව සහ වෛද්‍ය වාර්තා tick කළොත් සම්පූර්ණයෙන්ම මැකෙනවා. අද පියවර ගණන මැකෙන්නේ නැහැ.",
-            "The time applies to day-by-day records. The food list and medical reports are deleted in full if ticked. Today's step count is kept."
+            "කාලය අදාළ වෙන්නේ දවස් අනුව තියෙන දේවල් වලට. කෑම ලැයිස්තුව, 📦 පැකට් කෑම සහ වෛද්‍ය වාර්තා tick කළොත් සම්පූර්ණයෙන්ම මැකෙනවා. 📦 පැකට් කෑම tick නොකළොත් ඒවා ආරක්ෂිතව තියෙනවා. අද පියවර ගණන මැකෙන්නේ නැහැ.",
+            "The time applies to day-by-day records. The food list, 📦 packet foods and medical reports are deleted in full if ticked. 📦 Packet foods stay safe unless ticked. Today's step count is kept."
         ), 12f, Ui.SUB).apply { setPadding(0, dp(8), 0, dp(8)) })
 
         AlertDialog.Builder(a)

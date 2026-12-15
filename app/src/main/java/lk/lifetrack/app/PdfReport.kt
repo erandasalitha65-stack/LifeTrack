@@ -256,12 +256,15 @@ object PdfReport {
             val tests = ReportStore.tests(c)
             val reports = ReportStore.reports(c)
             val rows = mutableListOf<List<String>>()
+            val link = FoodLink.on(c)
+            var linkShown = false
             for (g in ReportStore.GROUPS) for (t in tests.filter { it.group == g }) {
                 val h = ReportStore.history(reports, t.id)
                 if (h.isEmpty()) continue
                 val last = h.takeLast(4).reversed().joinToString("\n") { (d, v) ->
                     val st = ReportStore.status(t, v)
-                    "$d:  $v" + when (st) { 1 -> "  ↑"; -1 -> "  ↓"; else -> "" }
+                    "$d:  $v" + when (st) { 1 -> "  ↑"; -1 -> "  ↓"; else -> "" } +
+                        (if (link) FoodLink.line(c, t, d)?.let { linkShown = true; "\n   $it" } ?: "" else "")
                 }
                 rows += listOf(L.pick(t.name), "${ReportStore.rangeText(t)} ${t.unit}".trim(), last)
             }
@@ -270,6 +273,7 @@ object PdfReport {
                 w.table(listOf(L.t("පරීක්ෂණය", "Test"), L.t("සාමාන්‍ය පරාසය", "Normal range"), L.t("ප්‍රතිඵල (අලුත්ම මුලින්)", "Results (newest first)")),
                     listOf(0.34f, 0.26f, 0.40f), rows, alignRightFrom = 9)
                 w.text(L.t("↑ = පරාසයට වැඩි   ↓ = පරාසයට අඩු", "↑ = above range   ↓ = below range"), 8.5f, w.grey)
+                if (linkShown) w.text(FoodLink.note(), 8.5f, w.grey)
             }
         }
 

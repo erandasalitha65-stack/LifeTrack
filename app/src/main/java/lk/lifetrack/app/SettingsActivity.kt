@@ -166,6 +166,22 @@ class SettingsActivity : Activity() {
         })
         col.addView(bat)
 
+        // medical reports side by side with the food diary
+        col.addView(section(L.t("වෛද්‍ය වාර්තා සහ කෑම", "Medical reports and food")))
+        val lk = Ui.card(this)
+        lk.addView(Switch(this).apply {
+            text = L.t("වෛද්‍ය වාර්තා කෑම දත්ත සමග පෙන්වන්න", "Show medical reports with food data")
+            setTextColor(Ui.FG)
+            textSize = 15f
+            isChecked = FoodLink.on(this@SettingsActivity)
+            setOnCheckedChangeListener { _, on -> FoodLink.set(this@SettingsActivity, on) }
+        })
+        lk.addView(Ui.text(this, L.t(
+            "ලේ සීනි, HbA1c, කොලෙස්ටරෝල්, Triglycerides වාර්තා යටින් ඒ පරීක්ෂණයට කලින් දවස් වල කාපු කාබෝ, සීනි, මේදය සාමාන්‍යය පෙන්නනවා. PDF එකටත් එනවා. මෙය දත්ත එක ළඟ පෙන්නීමක් පමණි; හේතු කියන්නේ නැහැ.",
+            "Under blood sugar, HbA1c, cholesterol and triglyceride results, shows the average carbs, sugar and fat eaten in the days before the test. Also in the PDF. Data side by side only; it does not say what caused a result."),
+            12f, Ui.SUB).apply { setPadding(0, dp(8), 0, 0) })
+        col.addView(lk)
+
         // important notice, to read again
         col.addView(section(L.t("වැදගත් දැනුම්දීම", "Important notice")))
         val note = Ui.card(this)
