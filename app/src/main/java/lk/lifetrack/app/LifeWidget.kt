@@ -82,23 +82,21 @@ class LifeWidget : AppWidgetProvider() {
             val v = RemoteViews(c.packageName, R.layout.widget_life)
             val today = LocalDate.now()
 
+            // short texts: it is a small bar
             val steps = StepStore.today(c)
-            v.setTextViewText(R.id.w_steps, "👣 " + StepStore.fmt(steps) + " / " + StepStore.fmt(StepStore.goal(c)))
-
-            v.setTextViewText(R.id.w_water, L.t("💧 වතුර  ", "💧 Water  ") +
-                WaterStore.fmtL(WaterStore.total(c, today)) + " / " + WaterStore.fmtL(WaterStore.goal(c)))
-            v.setTextViewText(R.id.w_glass, L.t("+ වීදුරුව 250 ml", "+ Glass 250 ml"))
-            v.setTextViewText(R.id.w_bottle, L.t("+ බෝතලය 500 ml", "+ Bottle 500 ml"))
+            v.setTextViewText(R.id.w_steps, "👣 " + StepStore.fmt(steps))
+            v.setTextViewText(R.id.w_water, "💧 " + WaterStore.fmtL(WaterStore.total(c, today)) + " / " + WaterStore.fmtL(WaterStore.goal(c)))
+            v.setTextViewText(R.id.w_glass, "+250 ml")
+            v.setTextViewText(R.id.w_bottle, "+500 ml")
 
             val start = SleepStore.pendingStart(c)
             if (start != null) {
-                v.setTextViewText(R.id.w_sleep, L.t("😴 නිදාගත්තේ ", "😴 Asleep since ") + SleepStore.timeOf(start))
+                v.setTextViewText(R.id.w_sleep, "😴 " + SleepStore.timeOf(start))
                 v.setTextViewText(R.id.w_sleep_btn, L.t("☀ නැගිට්ටා", "☀ Woke up"))
             } else {
                 val n = SleepStore.get(c, today)
-                v.setTextViewText(R.id.w_sleep, if (n != null) L.t("🌙 ඊයේ රෑ ", "🌙 Last night ") + SleepStore.short(n.minutes)
-                    else L.t("🌙 නින්ද සටහනක් නැහැ", "🌙 No sleep record"))
-                v.setTextViewText(R.id.w_sleep_btn, L.t("😴 නිදාගන්නවා", "😴 Going to sleep"))
+                v.setTextViewText(R.id.w_sleep, "🌙 " + (if (n != null) SleepStore.short(n.minutes) else "–"))
+                v.setTextViewText(R.id.w_sleep_btn, L.t("😴 නිදාගන්නවා", "😴 Sleep"))
             }
 
             v.setOnClickPendingIntent(R.id.w_glass, pi(c, ACT_GLASS, 301))
