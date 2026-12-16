@@ -209,6 +209,23 @@ class InsightsActivity : Activity() {
                 "සාමාන්‍ය පරාසය: ${r(satLimit)} g ට අඩුවෙන් (කැලරි වලින් 10%)  ·  අද කෑම වලින් $pct% කට විතරයි අගය තියෙන්නේ",
                 "Normal range: under ${r(satLimit)} g (10% of calories)  ·  value known for only $pct% of today's food"))
         }
+        // cholesterol from food: 300 mg a day is the usual upper mark
+        var chol = 0.0; var cholKnown = 0.0
+        for (e in eaten) {
+            val v = e.extras.firstOrNull { it.key == "cholesterol" && it.unit == "mg" }?.value
+            if (v != null) { chol += v * e.qty; cholKnown += e.kcal * e.qty }
+        }
+        if (allKcal > 0) {
+            val cholLimit = 300.0
+            val cholColor = if (chol > cholLimit) orange else green
+            val pct = Math.round(cholKnown / allKcal * 100)
+            row(t, L.t("🥚 කොලෙස්ටරෝල් (කෑමෙන්)", "🥚 Cholesterol (from food)"),
+                if (cholKnown > 0) "${f(r(chol))} mg   " + rangeWord(chol, 0.0, cholLimit) else "—", cholColor)
+            if (cholKnown > 0) bar(t, chol / cholLimit, cholColor)
+            rangeLine(t, L.t(
+                "සාමාන්‍ය පරාසය: 300 mg ට අඩුවෙන්  ·  අද කෑම වලින් $pct% කට අගය තියෙනවා. ලේ වල කොලෙස්ටරෝල් වලට කෑමේ කොලෙස්ටරෝල් වලට වඩා බලපාන්නේ සංතෘප්ත මේදය.",
+                "Normal range: under 300 mg  ·  value known for $pct% of today's food. Saturated fat raises blood cholesterol more than cholesterol in food does."))
+        }
         // sodium: food values + the cooking-salt estimate from Settings
         val na = FoodStore.sodium(eaten)
         if (na > 0) {

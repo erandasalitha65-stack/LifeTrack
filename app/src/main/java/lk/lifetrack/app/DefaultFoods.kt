@@ -9,7 +9,7 @@ import android.content.Context
  * Raise VERSION when the file gets new foods: the missing ones are then added again.
  */
 object DefaultFoods {
-    private const val VERSION = 2   // 2: saturated fat for every food
+    private const val VERSION = 3   // 2: saturated fat for every food, 3: cholesterol
     private const val KEY = "builtin_foods_v"
     private const val FILE = "foods_lk.csv"
 
@@ -94,8 +94,8 @@ object DefaultFoods {
     }
 
     /**
-     * Foods already eaten keep the values they had then. Give them the saturated fat
-     * of the same food in the list, so past days show it too.
+     * Foods already eaten keep the values they had then. Give them the saturated fat and
+     * cholesterol of the same food in the list, so past days show them too.
      */
     private fun fillEaten(c: Context) {
         val byName = HashMap<String, FoodStore.Food>()
@@ -107,13 +107,18 @@ object DefaultFoods {
             val list = FoodStore.entries(c, d)
             var changed = false
             val out = list.map { e ->
-                if (e.extras.any { it.key == "sat_fat" }) return@map e
                 val f = byName[key(e.name)] ?: return@map e
-                if (f.satFat <= 0 || f.fat <= 0 || e.fat <= 0) return@map e
+                val add = mutableListOf<FoodStore.Nutrient>()
+                if (e.extras.none { it.key == "sat_fat" } && f.satFat > 0 && f.fat > 0 && e.fat > 0)
+                    add += FoodStore.Nutrient("sat_fat", "", Math.round(e.fat * f.satFat / f.fat * 10) / 10.0, "g")   // same share of the fat
+                if (e.extras.none { it.key == "cholesterol" }) {
+                    val ch = f.extras.firstOrNull { it.key == "cholesterol" && it.unit == "mg" }?.value
+                    if (ch != null && ch > 0 && Math.abs(e.kcal - f.kcal) < 1) add += FoodStore.Nutrient("cholesterol", "", ch, "mg")
+                }
+                if (add.isEmpty()) return@map e
                 changed = true
-                val sat = Math.round(e.fat * f.satFat / f.fat * 10) / 10.0     // same share of the fat as the food
                 FoodStore.Entry(e.name, e.kcal, e.protein, e.carbs, e.fat, e.sugar, e.qty, e.per100, e.unit, e.time, e.packId,
-                    e.extras + FoodStore.Nutrient("sat_fat", "", sat, "g"), e.nameEn, e.piece, e.pieceName, e.saltF)
+                    e.extras + add, e.nameEn, e.piece, e.pieceName, e.saltF)
             }
             if (changed) FoodStore.saveEntries(c, d, out)
         }
