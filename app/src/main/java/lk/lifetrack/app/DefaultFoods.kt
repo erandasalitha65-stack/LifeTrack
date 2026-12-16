@@ -9,26 +9,28 @@ import android.content.Context
  * Raise VERSION when the file gets new foods: the missing ones are then added again.
  */
 object DefaultFoods {
-    private const val VERSION = 1
+    private const val VERSION = 2   // 2: saturated fat for every food
     private const val KEY = "builtin_foods_v"
     private const val FILE = "foods_lk.csv"
 
     /** Call when the app opens. Does nothing after the first time (until VERSION goes up). */
     fun ensure(c: Context) {
         val p = StepStore.prefs(c)
-        if (p.getInt(KEY, 0) >= VERSION) return
-        try { add(c) } catch (e: Exception) { return }   // try again next time
+        val had = p.getInt(KEY, 0)
+        if (had >= VERSION) return
+        // first open: add every food; an update: only fill empty values (foods the user deleted stay deleted)
+        try { add(c, addNew = had == 0); fillEaten(c) } catch (e: Exception) { return }   // try again next time
         p.edit().putInt(KEY, VERSION).apply()
     }
 
     /** Add the built-in foods that are missing (button in the food table). Returns how many were added. */
-    fun restore(c: Context): Int = add(c)
+    fun restore(c: Context): Int = add(c, addNew = true)
 
     private fun key(s: String) = s.trim().lowercase().replace("‍", "").replace("‌", "").replace(Regex("\\s+"), " ")
 
     private val EXTRA_COL = Regex("^([a-z][a-z0-9_]*)_(mg|g|ug|mcg)$")
 
-    private fun add(c: Context): Int {
+    private fun add(c: Context, addNew: Boolean): Int {
         val text = c.assets.open(FILE).bufferedReader(Charsets.UTF_8).use { it.readText() }.removePrefix("﻿")
         val lines = text.lines().filter { it.isNotBlank() }
         if (lines.isEmpty()) return 0
@@ -67,6 +69,7 @@ object DefaultFoods {
 
             val old = byName["si:" + key(name)] ?: (if (en.isNotEmpty()) byName["en:" + key(en)] else null)
             if (old == null) {
+                if (!addNew) continue
                 val f = FoodStore.Food(next++, name, kcal, d("protein") ?: 0.0, d("carbs") ?: 0.0, d("fat") ?: 0.0,
                     d("sugar") ?: 0.0, per100 = true, unit = if (s("unit") == "ml") "ml" else "g", nameEn = en,
                     gi = gi, piece = piece, pieceName = pieceName, saltF = saltF)
@@ -88,6 +91,32 @@ object DefaultFoods {
         }
         FoodStore.saveFoods(c, foods)
         return added
+    }
+
+    /**
+     * Foods already eaten keep the values they had then. Give them the saturated fat
+     * of the same food in the list, so past days show it too.
+     */
+    private fun fillEaten(c: Context) {
+        val byName = HashMap<String, FoodStore.Food>()
+        for (f in FoodStore.foods(c)) byName.putIfAbsent(key(f.name), f)
+        val days = StepStore.prefs(c).all.keys.mapNotNull {
+            if (it.startsWith("food_")) try { java.time.LocalDate.parse(it.removePrefix("food_")) } catch (e: Exception) { null } else null
+        }
+        for (d in days) {
+            val list = FoodStore.entries(c, d)
+            var changed = false
+            val out = list.map { e ->
+                if (e.extras.any { it.key == "sat_fat" }) return@map e
+                val f = byName[key(e.name)] ?: return@map e
+                if (f.satFat <= 0 || f.fat <= 0 || e.fat <= 0) return@map e
+                changed = true
+                val sat = Math.round(e.fat * f.satFat / f.fat * 10) / 10.0     // same share of the fat as the food
+                FoodStore.Entry(e.name, e.kcal, e.protein, e.carbs, e.fat, e.sugar, e.qty, e.per100, e.unit, e.time, e.packId,
+                    e.extras + FoodStore.Nutrient("sat_fat", "", sat, "g"), e.nameEn, e.piece, e.pieceName, e.saltF)
+            }
+            if (changed) FoodStore.saveEntries(c, d, out)
+        }
     }
 
     /** Split one CSV line; quotes may hold commas. */
