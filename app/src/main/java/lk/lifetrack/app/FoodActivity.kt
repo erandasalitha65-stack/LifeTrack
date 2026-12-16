@@ -85,6 +85,15 @@ class FoodActivity : Activity() {
         }
         Ui.window(this)
         setContentView(buildUi())
+        // opened from the home screen widget's "+ food" button: go straight to adding food
+        if (savedInstanceState == null && intent.getBooleanExtra(EXTRA_ADD, false)) window.decorView.post { addSheet(false) }
+    }
+
+    companion object { const val EXTRA_ADD = "add_food" }
+
+    override fun onPause() {
+        LifeWidget.updateAll(this)   // calories on the home screen widget
+        super.onPause()
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
