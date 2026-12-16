@@ -196,8 +196,8 @@ class InsightsActivity : Activity() {
             row(t, L.t("🧂 සෝඩියම් (ලුණු)", "🧂 Sodium (salt)"), "${f(r(na))} mg   " + rangeWord(na, 0.0, Salt.DAY_LIMIT_MG), naColor)
             bar(t, na / Salt.DAY_LIMIT_MG, naColor)
             rangeLine(t, L.t(
-                "සාමාන්‍ය පරාසය: 2,000 mg ට අඩුවෙන් (ලුණු 5 g)  ·  උයද්දි දාන ලුණු ${Salt.pct}% ලෙස ඇස්තමේන්තු කළා (Settings)",
-                "Normal range: under 2,000 mg (5 g salt)  ·  cooking salt estimated at ${Salt.pct}% (Settings)"))
+                "සාමාන්‍ය පරාසය: 2,000 mg ට අඩුවෙන් (ලුණු 5 g)  ·  උයද්දි දාන ලුණු ${String.format(java.util.Locale.US, "%.1f", Salt.pct)}% ලෙස ඇස්තමේන්තු කළා (Settings)",
+                "Normal range: under 2,000 mg (5 g salt)  ·  cooking salt estimated at ${String.format(java.util.Locale.US, "%.1f", Salt.pct)}% (Settings)"))
         }
         t.addView(label(L.t("නිරෝගී වැඩිහිටියන්ට. වකුගඩු රෝග වගේ තත්ත්වයක් තියෙනවා නම් දොස්තර කියන ප්‍රමාණය බලන්න.",
             "For healthy adults. With a condition such as kidney disease, follow your doctor's amount."), 11f, sub))

@@ -18,7 +18,7 @@ object Salt {
     @Volatile var pct = NORMAL
         private set
 
-    fun load(c: Context) { pct = StepStore.prefs(c).getFloat(KEY, NORMAL.toFloat()).toDouble() }
+    fun load(c: Context) { pct = Math.round(StepStore.prefs(c).getFloat(KEY, NORMAL.toFloat()) * 100) / 100.0 }
 
     fun set(c: Context, v: Double) {
         pct = v
