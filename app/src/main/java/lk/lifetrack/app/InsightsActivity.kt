@@ -189,8 +189,28 @@ class InsightsActivity : Activity() {
         bar(t, prot / proteinMax, protColor)
         rangeLine(t, L.t("සාමාන්‍ය පරාසය: ${r(proteinTarget)} – ${r(proteinMax)} g  (බර kg එකකට 0.8 – 2.0 g)",
             "Normal range: ${r(proteinTarget)} – ${r(proteinMax)} g  (0.8 – 2.0 g per kg of body weight)"))
+        // saturated fat: under 10% of the day's calories (WHO); only foods with a known value count
+        val eaten = FoodStore.entries(this, today)
+        var sat = 0.0; var knownKcal = 0.0; var allKcal = 0.0
+        for (e in eaten) {
+            val k = e.kcal * e.qty
+            allKcal += k
+            val v = e.extras.firstOrNull { it.key == "sat_fat" && it.unit == "g" }?.value
+            if (v != null) { sat += v * e.qty; knownKcal += k }
+        }
+        if (allKcal > 0) {
+            val satLimit = burned * 0.10 / 9.0
+            val satColor = if (sat > satLimit) orange else green
+            val pct = if (allKcal > 0) Math.round(knownKcal / allKcal * 100) else 0
+            row(t, L.t("🥥 සංතෘප්ත මේදය", "🥥 Saturated fat"),
+                if (knownKcal > 0) "${r(sat)} g   " + rangeWord(sat, 0.0, satLimit) else "—", satColor)
+            if (knownKcal > 0) bar(t, sat / satLimit, satColor)
+            rangeLine(t, L.t(
+                "සාමාන්‍ය පරාසය: ${r(satLimit)} g ට අඩුවෙන් (කැලරි වලින් 10%)  ·  අද කෑම වලින් $pct% කට විතරයි අගය තියෙන්නේ",
+                "Normal range: under ${r(satLimit)} g (10% of calories)  ·  value known for only $pct% of today's food"))
+        }
         // sodium: food values + the cooking-salt estimate from Settings
-        val na = FoodStore.sodium(FoodStore.entries(this, today))
+        val na = FoodStore.sodium(eaten)
         if (na > 0) {
             val naColor = if (na > Salt.DAY_LIMIT_MG) orange else green
             row(t, L.t("🧂 සෝඩියම් (ලුණු)", "🧂 Sodium (salt)"), "${f(r(na))} mg   " + rangeWord(na, 0.0, Salt.DAY_LIMIT_MG), naColor)

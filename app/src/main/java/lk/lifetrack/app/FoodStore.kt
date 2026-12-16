@@ -78,6 +78,14 @@ object FoodStore {
                 extras.removeAll { it.key == "fibre" && it.unit == "g" }
                 if (v > 0) extras.add(Nutrient("fibre", "", v, "g"))
             }
+
+        /** Saturated fat in g (also kept with the label nutrients). */
+        var satFat: Double
+            get() = extras.firstOrNull { it.key == "sat_fat" && it.unit == "g" }?.value ?: 0.0
+            set(v) {
+                extras.removeAll { it.key == "sat_fat" && it.unit == "g" }
+                if (v > 0) extras.add(Nutrient("sat_fat", "", v, "g"))
+            }
     }
 
     /** qty = number of servings, or (for per100 food) amount / 100. */

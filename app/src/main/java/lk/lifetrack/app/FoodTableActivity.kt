@@ -34,7 +34,7 @@ class FoodTableActivity : Activity() {
         val nameView: LinearLayout,   // the name part (stays fixed on the left)
         val name: EditText,
         val unit: TextView,
-        val nums: List<EditText>   // kcal, protein, carbs, fat, sugar, fibre, GI, g in one piece
+        val nums: List<EditText>   // kcal, protein, carbs, fat, sat fat, sugar, fibre, GI, g in one piece
     ) {
         var unitValue = food?.unit ?: "g"
         var changed = false
@@ -237,6 +237,7 @@ class FoodTableActivity : Activity() {
         h(t("ප්‍රෝටීන් g", "Protein g"), wNum)
         h(t("කාබෝ g", "Carbs g"), wNum)
         h(t("මේදය g", "Fat g"), wNum)
+        h(t("සං. මේදය g", "Sat fat g"), wNum)
         h(t("සීනි g", "Sugar g"), wNum)
         h(t("තන්තු g", "Fibre g"), wNum)
         h("GI", wNum)
@@ -292,10 +293,11 @@ class FoodTableActivity : Activity() {
             background = cellBg()
             layoutParams = LinearLayout.LayoutParams(dp(wUnit), dp(42)).apply { marginEnd = dp(4) }
         }
-        val values = listOf(f?.kcal, f?.protein, f?.carbs, f?.fat, f?.sugar, f?.fibre, f?.gi, f?.piece)
+        val values = listOf(f?.kcal, f?.protein, f?.carbs, f?.fat, f?.satFat, f?.sugar, f?.fibre, f?.gi, f?.piece)
         val nums = values.map { cell(it?.let { x -> num(x) } ?: "", wNum, true, changed) }
-        nums[6].hint = "–"   // GI: empty = not known
-        nums[7].hint = "–"   // weight of one piece: empty = not counted
+        nums[4].hint = "–"   // sat fat: empty = not known
+        nums[7].hint = "–"   // GI: empty = not known
+        nums[8].hint = "–"   // weight of one piece: empty = not counted
         val del = Ui.text(this, "✕", 16f, Ui.RED, true).apply {
             gravity = Gravity.CENTER
             layoutParams = LinearLayout.LayoutParams(dp(wDel), dp(42))
@@ -379,8 +381,8 @@ class FoodTableActivity : Activity() {
                     if (nm != f.name) f.nameEn = ""   // renamed: the old English name no longer fits
                     f.name = nm
                 }
-                f.kcal = d(r.nums[0]); f.protein = d(r.nums[1]); f.carbs = d(r.nums[2]); f.fat = d(r.nums[3]); f.sugar = d(r.nums[4])
-                f.fibre = d(r.nums[5]); f.gi = gi(r.nums[6]); f.piece = gi(r.nums[7])
+                f.kcal = d(r.nums[0]); f.protein = d(r.nums[1]); f.carbs = d(r.nums[2]); f.fat = d(r.nums[3]); f.satFat = d(r.nums[4]); f.sugar = d(r.nums[5])
+                f.fibre = d(r.nums[6]); f.gi = gi(r.nums[7]); f.piece = gi(r.nums[8])
                 if (f.per100) f.unit = r.unitValue
                 r.changed = false
             }
@@ -389,8 +391,8 @@ class FoodTableActivity : Activity() {
         for (r in newRows) {
             val nm = r.name.text.toString().trim()
             if (nm.isEmpty()) continue   // empty new row
-            keep += FoodStore.Food(next++, nm, d(r.nums[0]), d(r.nums[1]), d(r.nums[2]), d(r.nums[3]), d(r.nums[4]),
-                per100 = true, unit = r.unitValue, gi = gi(r.nums[6]), piece = gi(r.nums[7])).apply { fibre = d(r.nums[5]) }
+            keep += FoodStore.Food(next++, nm, d(r.nums[0]), d(r.nums[1]), d(r.nums[2]), d(r.nums[3]), d(r.nums[5]),
+                per100 = true, unit = r.unitValue, gi = gi(r.nums[7]), piece = gi(r.nums[8])).apply { fibre = d(r.nums[6]); satFat = d(r.nums[4]) }
         }
         // packets of deleted label foods go too
         val ids = keep.map { it.id }.toSet()
