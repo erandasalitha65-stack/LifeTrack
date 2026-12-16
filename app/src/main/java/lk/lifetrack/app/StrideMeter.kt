@@ -136,9 +136,10 @@ class StrideMeter(private val c: Context, private val sm: SensorManager) : Senso
         if (dark && prev2 != null) {
             val theta = thighSwing(prev2, prev, t)
             if (theta != null) {
-                val len = (2 * StrideStore.legM(c) * sin(theta / 2) * StrideStore.kPocket(c)).coerceIn(0.3, 1.3)
+                val raw = 2 * StrideStore.legM(c) * sin(theta / 2)
+                val len = StrideStore.pocketLen(c, raw)
                 StrideStore.learnCadence(c, stepsPerSec, len)
-                StrideStore.addStep(c, len, StrideStore.Mode.POCKET)
+                StrideStore.addStep(c, len, StrideStore.Mode.POCKET, raw)
                 return
             }
         }

@@ -145,6 +145,8 @@ class SettingsActivity : Activity() {
                 .setPositiveButton(L.t("ඔව්", "Yes")) { _, _ -> WalkStore.resetStride(this); StrideStore.resetLearning(this); showStride() }
                 .setNegativeButton(L.t("නෑ", "No"), null).show()
         })
+        gps.addView(Ui.outlineButton(this, L.t("🧪 ටෙස්ට් ඇවිදීම (දුර දන්න තැනක)", "🧪 Test walk (known distance)")) { testWalk() }
+            .apply { (layoutParams as? LinearLayout.LayoutParams)?.topMargin = dp(8) })
         alwaysBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         gps.addView(alwaysBox)
         col.addView(gps)
@@ -238,6 +240,122 @@ class SettingsActivity : Activity() {
         strideText.append("\n\n" + measuredInfo())
     }
 
+    // ---------- test walk: walk a known distance, see how far off the app is ----------
+
+    private fun testWalk() {
+        val input = EditText(this).apply {
+            inputType = InputType.TYPE_CLASS_NUMBER
+            setText("100")
+            setSelectAllOnFocus(true)
+        }
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20), dp(8), dp(20), 0)
+            addView(Ui.text(this@SettingsActivity, L.t(
+                "දුර හරියටම දන්න පාරක් තෝරන්න (උදා: ක්‍රීඩාංගණයේ මීටර් 100, නැත්නම් කණු දෙකක් අතර දුර).\n\n" +
+                "1. ෆෝන් එක කලිසම් සාක්කුවේ දාන්න.\n2. \"පටන් ගන්න\" ඔබලා සාමාන්‍ය විදිහට ඇවිදින්න.\n3. ඉවර වුණාම \"නවත්තන්න\" ඔබන්න.\n\nදුර (මීටර්):",
+                "Pick a path whose length you know exactly (e.g. 100 m on a sports ground).\n\n" +
+                "1. Put the phone in your trouser pocket.\n2. Tap Start and walk normally.\n3. Tap Stop at the end.\n\nDistance (metres):"),
+                13f, Ui.FG))
+            addView(input)
+        }
+        AlertDialog.Builder(this)
+            .setTitle(L.t("ටෙස්ට් ඇවිදීම", "Test walk"))
+            .setView(box)
+            .setPositiveButton(L.t("පටන් ගන්න", "Start")) { _, _ ->
+                val m = input.text.toString().toDoubleOrNull() ?: 0.0
+                if (m < 20) {
+                    AlertDialog.Builder(this).setMessage(L.t("මීටර් 20කට වඩා දුරක් දාන්න.", "Enter at least 20 metres."))
+                        .setPositiveButton("OK", null).show()
+                } else runTest(m)
+            }
+            .setNegativeButton(L.t("එපා", "Cancel"), null).show()
+    }
+
+    private fun runTest(knownM: Double) {
+        StepService.start(this)
+        val steps0 = StepStore.today(this)
+        val pm0 = StrideStore.sessPocketM; val pn0 = StrideStore.sessPocketN; val pr0 = StrideStore.sessPocketRawM
+        val bm0 = StrideStore.sessBodyM; val bn0 = StrideStore.sessBodyN
+        val live = Ui.text(this, "", 15f, Ui.FG).apply { setPadding(dp(20), dp(12), dp(20), dp(4)) }
+        val h = android.os.Handler(mainLooper)
+        fun now(): String {
+            val st = (StepStore.today(this) - steps0).coerceAtLeast(0)
+            val pk = StrideStore.sessPocketN - pn0
+            return L.t("🚶 ඇවිදින්න...\n\nපියවර: $st\nසාක්කුවේ මැනපු: $pk",
+                "🚶 Walk...\n\nSteps: $st\nMeasured in pocket: $pk")
+        }
+        val tick = object : Runnable { override fun run() { live.text = now(); h.postDelayed(this, 1000) } }
+        val dlg = AlertDialog.Builder(this)
+            .setTitle(L.t("ටෙස්ට් ඇවිදීම: ${knownM.toInt()} m", "Test walk: ${knownM.toInt()} m"))
+            .setView(live)
+            .setCancelable(false)
+            .setPositiveButton(L.t("නවත්තන්න", "Stop"), null)
+            .setNegativeButton(L.t("අවලංගු", "Cancel")) { _, _ -> h.removeCallbacks(tick) }
+            .create()
+        dlg.setOnShowListener {
+            dlg.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                h.removeCallbacks(tick)
+                live.text = L.t("⏳ අන්තිම පියවර ගණන් කරනවා...", "⏳ Counting the last steps...")
+                dlg.getButton(AlertDialog.BUTTON_POSITIVE).isEnabled = false
+                h.postDelayed({           // the step meter finishes the last step a moment later
+                    dlg.dismiss()
+                    val steps = (StepStore.today(this) - steps0).coerceAtLeast(0)
+                    showTestResult(knownM, steps,
+                        StrideStore.sessPocketM - pm0, StrideStore.sessPocketN - pn0, StrideStore.sessPocketRawM - pr0,
+                        StrideStore.sessBodyM - bm0, StrideStore.sessBodyN - bn0)
+                }, 2500)
+            }
+        }
+        dlg.show()
+        h.post(tick)
+    }
+
+    private fun showTestResult(knownM: Double, steps: Int, pm: Double, pn: Int, pr: Double, bm: Double, bn: Int) {
+        if (steps < 15) {
+            AlertDialog.Builder(this).setTitle(L.t("ටෙස්ට් ඇවිදීම", "Test walk"))
+                .setMessage(L.t("පියවර මදි ($steps). ආයෙත් උත්සාහ කරන්න.", "Too few steps ($steps). Please try again."))
+                .setPositiveButton("OK", null).show()
+            return
+        }
+        val measured = pn + bn
+        val unmeasured = (steps - measured).coerceAtLeast(0)
+        val appM = pm + bm + unmeasured * StepStore.strideM(this)
+        val err = (appM - knownM) / knownM * 100
+        val f = { v: Double -> String.format(Locale.US, "%.1f", v) }
+        val word = when {
+            kotlin.math.abs(err) <= 3 -> L.t("🟢 ඉතා හොඳයි", "🟢 Very good")
+            kotlin.math.abs(err) <= 7 -> L.t("🟡 හොඳයි", "🟡 Good")
+            else -> L.t("🔴 වැරැද්ද වැඩියි", "🔴 Off by a lot")
+        }
+        val sb = StringBuilder()
+        sb.append(L.t("ඇත්ත දුර: ${f(knownM)} m\nApp එක මැනපු දුර: ${f(appM)} m\n",
+            "Real distance: ${f(knownM)} m\nApp measured: ${f(appM)} m\n"))
+        sb.append(L.t("වැරැද්ද: ${if (err >= 0) "+" else ""}${f(err)}%  $word\n\n",
+            "Error: ${if (err >= 0) "+" else ""}${f(err)}%  $word\n\n"))
+        sb.append(L.t("පියවර: $steps (සාක්කුවේ $pn, බෑග්/අතේ $bn, නොමැනපු $unmeasured)\n",
+            "Steps: $steps (pocket $pn, bag/hand $bn, not measured $unmeasured)\n"))
+        sb.append(L.t("ඇත්ත සාමාන්‍ය පියවර: ${f(knownM / steps * 100)} cm", "Real average step: ${f(knownM / steps * 100)} cm"))
+        if (measured > 0) sb.append(L.t("\nApp එකේ සාමාන්‍ය පියවර: ${f((pm + bm) / measured * 100)} cm",
+            "\nApp's average step: ${f((pm + bm) / measured * 100)} cm"))
+        val canLearn = pn >= steps * 0.8 && pn >= 30 && pr > 0
+        if (!canLearn) sb.append(L.t("\n\nℹ️ පියවර වැඩි හරියක් සාක්කුවේ මැනලා නැති නිසා මේකෙන් ඉගෙනගන්න බෑ.",
+            "\n\nℹ️ Most steps were not measured in the pocket, so this walk can't be used to learn."))
+        val b = AlertDialog.Builder(this).setTitle(L.t("ටෙස්ට් ප්‍රතිඵලය", "Test result")).setMessage(sb.toString())
+        if (canLearn) {
+            b.setPositiveButton(L.t("මේකෙන් ඉගෙනගන්න", "Learn from this")) { _, _ ->
+                StrideStore.learnPocket(this, pr / pn, knownM / steps, knownM)
+                showStride()
+                AlertDialog.Builder(this).setMessage(L.t(
+                    "✅ ඉගෙනගත්තා. වෙනස් වේගවලින් (හෙමින්, සාමාන්‍ය, ඉක්මනින්) ටෙස්ට් 3ක් විතර කළාම තවත් හරි වෙනවා.",
+                    "✅ Learned. About 3 tests at different speeds (slow, normal, fast) make it more exact."))
+                    .setPositiveButton("OK", null).show()
+            }
+            b.setNegativeButton(L.t("එපා", "No"), null)
+        } else b.setPositiveButton("OK", null)
+        b.show()
+    }
+
     /** What the pocket / bag step measuring has done today. */
     private fun measuredInfo(): String {
         val d = java.time.LocalDate.now()
@@ -250,6 +368,14 @@ class SettingsActivity : Activity() {
         sb.append(L.t("• සාක්කුවේ මැනපු පියවර: ${StepStore.fmt(pk)}\n", "• Measured in pocket: ${StepStore.fmt(pk)} steps\n"))
         sb.append(L.t("• බෑග් / අතේ මැනපු පියවර: ${StepStore.fmt(bg)}\n", "• Measured in bag / hand: ${StepStore.fmt(bg)} steps\n"))
         if (avg != null) sb.append(L.t("• අද සාමාන්‍ය පියවර දිග: $avg cm\n", "• Today's average step: $avg cm\n"))
+        val line = StrideStore.pocketLine(this)
+        val walks = StrideStore.pocketWalks(this)
+        sb.append(
+            if (line != null) L.t("🎯 සාක්කුවේ මැනීම: ඇවිදීම් $walks කින් slope ${String.format(Locale.US, "%.2f", line.first)} + offset ${String.format(Locale.US, "%+.0f", line.second * 100)} cm ඉගෙනගත්තා\n",
+                "🎯 Pocket measuring: slope ${String.format(Locale.US, "%.2f", line.first)} + offset ${String.format(Locale.US, "%+.0f", line.second * 100)} cm, from $walks walks\n")
+            else L.t("🎯 සාක්කුවේ මැනීම: සාධකය ${String.format(Locale.US, "%.2f", StrideStore.kPocket(this))} (වෙනස් වේගවලින් ඇවිදීම් 3කට පස්සේ slope + offset ඉගෙනගන්නවා, දැනට $walks)\n",
+                "🎯 Pocket measuring: factor ${String.format(Locale.US, "%.2f", StrideStore.kPocket(this))} (learns slope + offset after 3 walks at different speeds, now $walks)\n")
+        )
         sb.append(
             if (learned >= 300) L.t("✅ බෑග් එකේ තියෙනකොට: සාක්කුවෙන් ඉගෙනගත්ත වේගය අනුව ගණන් කරනවා.",
                 "✅ In a bag: uses the walking speed learned in your pocket.")

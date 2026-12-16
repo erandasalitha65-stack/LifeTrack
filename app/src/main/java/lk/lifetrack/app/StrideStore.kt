@@ -26,6 +26,9 @@ object StrideStore {
     // speed -> step length model (weighted straight line), learned from pocket steps
     private const val CM_N = "cad_n"; private const val CM_X = "cad_x"; private const val CM_Y = "cad_y"
     private const val CM_XX = "cad_xx"; private const val CM_XY = "cad_xy"
+    // pocket calibration: true step = slope × measured step + offset, learned from GPS / test walks
+    private const val PW_N = "pw_n"; private const val PW_X = "pw_x"; private const val PW_Y = "pw_y"
+    private const val PW_XX = "pw_xx"; private const val PW_XY = "pw_xy"; private const val PW_WALKS = "pw_walks"
 
     private fun mKey(d: LocalDate) = "dm_$d"   // metres
     private fun nKey(d: LocalDate) = "dn_$d"   // measured steps
@@ -45,6 +48,7 @@ object StrideStore {
 
     /** Total measured metres since the service started (for GPS walk fine-tuning). */
     var sessPocketM = 0.0; var sessPocketN = 0
+    var sessPocketRawM = 0.0                 // pocket metres before calibration
     var sessBodyM = 0.0; var sessBodyN = 0
 
     /** Last measured step, for the Settings screen. */
@@ -52,12 +56,12 @@ object StrideStore {
     var lastLenM = 0.0
 
     @Synchronized
-    fun addStep(c: Context, meters: Double, mode: Mode) {
+    fun addStep(c: Context, meters: Double, mode: Mode, rawM: Double = meters) {
         val today = LocalDate.now()
         if (pendDay != null && pendDay != today) flush(c)
         pendDay = today
         pendM += meters; pendN++
-        if (mode == Mode.POCKET) { pendP++; sessPocketM += meters; sessPocketN++ }
+        if (mode == Mode.POCKET) { pendP++; sessPocketM += meters; sessPocketN++; sessPocketRawM += rawM }
         else { pendB++; sessBodyM += meters; sessBodyN++ }
         lastMode = mode; lastLenM = meters
         val now = System.currentTimeMillis()
@@ -154,16 +158,70 @@ object StrideStore {
         return len.coerceIn(0.35, 1.2)
     }
 
-    /** After a GPS walk: fine-tune the pocket or bounce factor. */
-    fun learnFromGps(c: Context, gpsM: Double, pocketM: Double, pocketN: Int, bodyM: Double, bodyN: Int, steps: Int) {
+    // ---------- pocket calibration (slope + offset) ----------
+
+    /**
+     * True step length from the raw thigh-swing step (2 × leg × sin(θ/2)).
+     * After 3+ walks at different speeds: slope × raw + offset (fixes the knee-bend error that
+     * changes with speed). Before that: one factor (kPocket).
+     */
+    @Synchronized
+    fun pocketLen(c: Context, rawM: Double): Double {
+        val line = pocketLine(c)
+        val len = if (line != null) line.first * rawM + line.second else rawM * kPocket(c)
+        return len.coerceIn(0.3, 1.3)
+    }
+
+    /** (slope, offset) once 3+ walks with different step lengths were learned, else null. */
+    fun pocketLine(c: Context): Pair<Double, Double>? {
+        val p = StepStore.prefs(c)
+        if (p.getInt(PW_WALKS, 0) < 3) return null
+        val n = p.getFloat(PW_N, 0f).toDouble()
+        if (n <= 0) return null
+        val mx = p.getFloat(PW_X, 0f) / n; val my = p.getFloat(PW_Y, 0f) / n
+        val varX = p.getFloat(PW_XX, 0f) / n - mx * mx
+        if (varX < 0.03 * 0.03) return null                    // all walks at one speed: a line can't be fitted
+        val slope = ((p.getFloat(PW_XY, 0f) / n - mx * my) / varX).coerceIn(0.6, 1.5)
+        return Pair(slope, my - slope * mx)
+    }
+
+    fun pocketWalks(c: Context): Int = StepStore.prefs(c).getInt(PW_WALKS, 0)
+
+    /**
+     * Learn from one walk of known distance: average raw pocket step vs true average step.
+     * weightM = how far the walk was (longer walk counts more). Older walks fade.
+     */
+    @Synchronized
+    fun learnPocket(c: Context, rawAvg: Double, trueAvg: Double, weightM: Double) {
+        if (rawAvg !in 0.25..1.4 || trueAvg !in 0.3..1.3) return
+        val ratio = trueAvg / rawAvg
+        if (ratio !in 0.6..1.6) return                          // something went wrong on this walk
+        val p = StepStore.prefs(c)
+        val w = (weightM / 100.0).coerceIn(0.5, 30.0)
+        val fade = 0.9
+        fun f(k: String) = p.getFloat(k, 0f).toDouble() * fade
+        // one factor (used until the line can be fitted)
+        val k = kPocket(c)
+        val kw = p.getFloat(K_POCKET_W, 0f).toDouble().coerceAtMost(5000.0)
+        val nk = ((k * kw + ratio * weightM) / (kw + weightM)).coerceIn(0.6, 1.6)
+        p.edit()
+            .putFloat(K_POCKET, nk.toFloat()).putFloat(K_POCKET_W, (kw + weightM).toFloat())
+            .putFloat(PW_N, (f(PW_N) + w).toFloat())
+            .putFloat(PW_X, (f(PW_X) + w * rawAvg).toFloat())
+            .putFloat(PW_Y, (f(PW_Y) + w * trueAvg).toFloat())
+            .putFloat(PW_XX, (f(PW_XX) + w * rawAvg * rawAvg).toFloat())
+            .putFloat(PW_XY, (f(PW_XY) + w * rawAvg * trueAvg).toFloat())
+            .putInt(PW_WALKS, p.getInt(PW_WALKS, 0) + 1)
+            .apply()
+    }
+
+    /** After a GPS walk: fine-tune the pocket calibration or the bounce factor. */
+    fun learnFromGps(c: Context, gpsM: Double, pocketM: Double, pocketN: Int, bodyM: Double, bodyN: Int, steps: Int,
+                     pocketRawM: Double = pocketM) {
         if (gpsM < 300 || steps < 300) return
         val p = StepStore.prefs(c)
-        if (pocketN >= steps * 0.8 && pocketM > 200) {
-            val k = kPocket(c)
-            val ratio = (gpsM / pocketM).coerceIn(0.75, 1.3)
-            val w = p.getFloat(K_POCKET_W, 0f).toDouble().coerceAtMost(5000.0)
-            val nk = ((k * w + k * ratio * gpsM) / (w + gpsM)).coerceIn(0.7, 1.4)
-            p.edit().putFloat(K_POCKET, nk.toFloat()).putFloat(K_POCKET_W, (w + gpsM).toFloat()).apply()
+        if (pocketN >= steps * 0.8 && pocketRawM > 200) {
+            learnPocket(c, pocketRawM / pocketN, gpsM / steps, gpsM)
         } else if (bodyN >= steps * 0.8 && bodyM > 200 && cadenceSamples(c) < 300) {
             // only the bounce method uses kBag (the speed model is already pocket-exact)
             val k = kBag(c)
@@ -179,7 +237,8 @@ object StrideStore {
     fun resetLearning(c: Context) {
         model = doubleArrayOf(0.0, 0.0, 0.0, 0.0, 0.0)
         StepStore.prefs(c).edit().remove(K_POCKET).remove(K_POCKET_W).remove(K_BAG).remove(K_BAG_W)
-            .remove(CM_N).remove(CM_X).remove(CM_Y).remove(CM_XX).remove(CM_XY).apply()
+            .remove(CM_N).remove(CM_X).remove(CM_Y).remove(CM_XX).remove(CM_XY)
+            .remove(PW_N).remove(PW_X).remove(PW_Y).remove(PW_XX).remove(PW_XY).remove(PW_WALKS).apply()
     }
 
     /** Average measured step length for a day, in cm, or null if too few steps. */
