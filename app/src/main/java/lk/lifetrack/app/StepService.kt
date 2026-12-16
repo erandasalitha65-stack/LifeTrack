@@ -57,6 +57,8 @@ class StepService : Service(), SensorEventListener {
             manager.registerListener(this, it, SensorManager.SENSOR_DELAY_FASTEST, 0)
             hasDetector = true
         }
+        // measures each step's length (pocket: thigh swing, bag: walking speed / bounce)
+        stride = StrideMeter(this, manager)
     }
 
     private var liveExtra = 0
@@ -65,6 +67,7 @@ class StepService : Service(), SensorEventListener {
     private var lastCounterToday = -1
     private val walks by lazy { WalkTracker(this) }
     private var walksStarted = false
+    private var stride: StrideMeter? = null
 
     /** Foreground notification. With location type only when the location permission is granted. */
     private fun goForeground(withLocation: Boolean): Boolean {
@@ -95,6 +98,8 @@ class StepService : Service(), SensorEventListener {
 
     override fun onDestroy() {
         if (walksStarted) walks.end()
+        stride?.end()
+        StrideStore.flush(this)
         sm?.unregisterListener(this)
         handler.removeCallbacks(notifyRunnable)
         super.onDestroy()
@@ -115,12 +120,14 @@ class StepService : Service(), SensorEventListener {
             Sensor.TYPE_STEP_DETECTOR -> {
                 liveExtra++
                 walks.onSteps(1)
+                stride?.onStep(event.timestamp)
                 val live = StepStore.stored(this, day) + liveExtra
                 StepStore.setLive(this, live)
                 Notifs.checkGoal(this, live)
             }
             else -> return
         }
+        LifeWidget.maybeUpdate(this)   // home screen widget, at most once a minute
         // update the notification at most every 2 seconds
         if (!pending) {
             val wait = 2000L - (SystemClock.elapsedRealtime() - lastNotify)

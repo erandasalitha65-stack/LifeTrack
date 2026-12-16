@@ -32,6 +32,8 @@ class WalkTracker(private val c: Context) {
     private var meters = 0.0
     private var lastLoc: Location? = null
     private val route = mutableListOf<DoubleArray>()
+    // measured-step totals when the walk began (to fine-tune step length from GPS)
+    private var s0pm = 0.0; private var s0pn = 0; private var s0bm = 0.0; private var s0bn = 0
 
     private val client by lazy { LocationServices.getFusedLocationProviderClient(c) }
     private val callback = object : LocationCallback() {
@@ -88,6 +90,8 @@ class WalkTracker(private val c: Context) {
         meters = 0.0
         lastLoc = null
         route.clear()
+        s0pm = StrideStore.sessPocketM; s0pn = StrideStore.sessPocketN
+        s0bm = StrideStore.sessBodyM; s0bn = StrideStore.sessBodyN
         try {
             val req = LocationRequest.Builder(Priority.PRIORITY_HIGH_ACCURACY, 4000L)
                 .setMinUpdateDistanceMeters(4f)
@@ -127,6 +131,9 @@ class WalkTracker(private val c: Context) {
         val steps = (StepStore.today(c) - startSteps).coerceAtLeast(0)
         if (end - startWall >= 3 * 60_000 && meters >= 100) {
             WalkStore.add(c, WalkStore.Walk(startWall, maxOf(end, startWall + 60_000), steps, meters, route.toList()))
+            StrideStore.learnFromGps(c, meters,
+                StrideStore.sessPocketM - s0pm, StrideStore.sessPocketN - s0pn,
+                StrideStore.sessBodyM - s0bm, StrideStore.sessBodyN - s0bn, steps)
         }
         Notifs.walking = null
         Notifs.update(c)

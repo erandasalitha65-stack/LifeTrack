@@ -42,7 +42,7 @@ object Notifs {
     fun progress(c: Context, steps: Int, goal: Int): Notification {
         L.load(c)
         val pct = if (goal > 0) steps * 100 / goal else 0
-        val km = String.format(Locale.US, "%.2f", StepStore.km(c, steps))
+        val km = String.format(Locale.US, "%.2f", StepStore.kmOn(c, java.time.LocalDate.now(), steps))
         val b = Notification.Builder(c, CH_PROGRESS)
             .setSmallIcon(R.drawable.ic_stat_steps)
             .setContentTitle(L.t("අද පියවර ${StepStore.fmt(steps)}", "${StepStore.fmt(steps)} steps today"))

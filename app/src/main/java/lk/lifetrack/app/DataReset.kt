@@ -36,9 +36,10 @@ object DataReset {
 
     private val DATED = mapOf(
         "food_" to Item.EATEN, "d_" to Item.STEPS, "walks_" to Item.WALKS,
-        "sleep_" to Item.SLEEP, "water_" to Item.WATER, "weight_" to Item.WEIGHT
+        "sleep_" to Item.SLEEP, "water_" to Item.WATER, "weight_" to Item.WEIGHT,
+        "dm_" to Item.STEPS, "dn_" to Item.STEPS, "dp_" to Item.STEPS, "db_" to Item.STEPS
     )
-    private val DATE_KEY = Regex("^(food_|d_|walks_|sleep_|water_|weight_)(\\d{4}-\\d{2}-\\d{2})$")
+    private val DATE_KEY = Regex("^(food_|d_|dm_|dn_|dp_|db_|walks_|sleep_|water_|weight_)(\\d{4}-\\d{2}-\\d{2})$")
 
     private fun inRange(d: LocalDate, r: Range, today: LocalDate): Boolean = when (r) {
         Range.ALL -> true

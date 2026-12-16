@@ -223,9 +223,9 @@ object PdfReport {
                 listOf(
                     d.format(dShort),
                     StepStore.fmt(st),
-                    String.format(Locale.US, "%.1f", StepStore.km(c, st)),
+                    String.format(Locale.US, "%.1f", StepStore.kmOn(c, d, st)),
                     if (fe.isEmpty()) "-" else n0(ft[0]),
-                    n0(StepStore.burned(c, st)),
+                    n0(StepStore.burnedOn(c, d, st)),
                     if (fe.isEmpty()) "-" else n0(ft[1]),
                     if (fe.isEmpty()) "-" else n0(ft[4]),
                     if (wa > 0) WaterStore.fmtL(wa) else "-",

@@ -63,6 +63,7 @@ class MainActivity : Activity() {
         super.onCreate(savedInstanceState)
         Ui.window(this)
         L.load(this)
+        DefaultFoods.ensure(this)   // built-in Sri Lankan food list, the first time only
         builtEn = L.en
         setContentView(buildUi())
     }
@@ -128,6 +129,7 @@ class MainActivity : Activity() {
 
     override fun onPause() {
         StepStore.prefs(this).unregisterOnSharedPreferenceChangeListener(prefListener)
+        LifeWidget.updateAll(this)   // water / sleep may have changed in the app
         super.onPause()
     }
 
@@ -160,6 +162,7 @@ class MainActivity : Activity() {
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
         StepService.start(this)
+        SleepStore.register(this)
         refresh()
     }
 
@@ -325,8 +328,8 @@ class MainActivity : Activity() {
         }
         shownSteps = steps
         goalText.text = L.t("ඉලක්කය ", "Goal ") + StepStore.fmt(goal) + "  ·  " +
-            String.format(Locale.US, "%.1f", StepStore.km(this, steps)) + L.t(" කි.මී.", " km") + "  ·  " +
-            "${Math.round(StepStore.kcal(this, steps))} kcal"
+            String.format(Locale.US, "%.1f", StepStore.kmOn(this, java.time.LocalDate.now(), steps)) + L.t(" කි.මී.", " km") + "  ·  " +
+            "${Math.round(StepStore.kcalOn(this, java.time.LocalDate.now(), steps))} kcal"
         val pct = if (goal > 0) steps * 100 / goal else 0
         dayText.text = if (pct >= 100) L.t("ඉලක්කය සම්පූර්ණයි!", "Goal reached!") else L.t("ඉලක්කයෙන් $pct% ක් ඉවරයි", "$pct% of your goal")
     }

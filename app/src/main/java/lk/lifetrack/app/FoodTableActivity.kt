@@ -98,6 +98,16 @@ class FoodTableActivity : Activity() {
             PdfReport.ask(this, PdfReport.Part.FOOD_TABLE)
         }.apply { layoutParams = LinearLayout.LayoutParams(0, dp(44), 1f) })
         col.addView(io)
+        // bring back the built-in Sri Lankan foods that are missing (the user's own values stay)
+        col.addView(Ui.outlineButton(this, t("⟲ මුල් කෑම ලැයිස්තුවේ නැති ඒවා ආපහු දාන්න", "⟲ Add back missing built-in foods")) {
+            if (dirty && !save(false)) return@outlineButton
+            val n = try { DefaultFoods.restore(this) } catch (e: Exception) { -1 }
+            AlertDialog.Builder(this)
+                .setMessage(if (n < 0) t("බැරි වුණා.", "Could not do it.")
+                    else t("කෑම $n ක් එකතු කළා. ඔයාගේ අගයන් වෙනස් වුණේ නැහැ.", "$n foods added. Your own values were not changed."))
+                .setPositiveButton(t("හරි", "OK")) { _, _ -> recreate() }
+                .show()
+        }.apply { layoutParams = LinearLayout.LayoutParams(-1, dp(44)).apply { topMargin = dp(6) } })
 
         col.addView(Ui.text(this, t(
             "හැම අගයක්ම 100g එකකට (බීම නම් 100ml එකකට). කොටුවක් ඔබලා කෙලින්ම ලියන්න. g / ml මාරු කරන්න ඒ කොටුව ඔබන්න. පේළියක් මකන්න ✕ ඔබන්න. GI = ග්ලයිසමික් දර්ශකය (නොදන්නවා නම් හිස්ව තියන්න). \"1ක g\" = බිත්තරයක්, බිස්කට් එකක් වගේ එකක බර; ඒක දාපු කෑම කනකොට ගණනින් දාන්න පුළුවන්.",

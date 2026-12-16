@@ -67,6 +67,13 @@ object StepStore {
     /** Step length is about 41.5% of body height. */
     fun km(c: Context, steps: Int): Double = steps * strideM(c) / 1000.0
 
+    /** A day's distance: measured step lengths, the rest with the normal step length. */
+    fun kmOn(c: Context, d: LocalDate, steps: Int): Double = StrideStore.km(c, d, steps)
+
+    fun kcalOn(c: Context, d: LocalDate, steps: Int): Double = kmOn(c, d, steps) * weightKg(c) * 0.7
+
+    fun burnedOn(c: Context, d: LocalDate, steps: Int): Double = bmr(c) * 1.2 + kcalOn(c, d, steps)
+
     /** Step length in meters: learned from GPS walks, else from height. */
     fun strideM(c: Context): Double = WalkStore.stride(c) ?: heightCm(c) * 0.415 / 100.0
 

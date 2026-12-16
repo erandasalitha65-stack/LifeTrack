@@ -51,6 +51,12 @@ class SleepActivity : Activity() {
             "Google services guess your sleep from when the phone is still, dark and the screen is off. Fix it if it is wrong."), 12f, sub).apply {
             gravity = Gravity.CENTER; layoutParams = LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(16) }
         })
+        // is automatic sleep working? (permission, Google answer, last data)
+        statusBox = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(12) }
+        }
+        root.addView(statusBox)
         root.addView(label("Eranda Salitha · Sri Lanka", 12f, Ui.SUB).apply {
             gravity = Gravity.CENTER; layoutParams = LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(10) }
         })
@@ -59,11 +65,35 @@ class SleepActivity : Activity() {
     }
 
     private var builtEn = false
+    private lateinit var statusBox: LinearLayout
+
+    private fun showStatus() {
+        statusBox.removeAllViews()
+        statusBox.addView(label(SleepStore.status(this), 12f, sub).apply { gravity = Gravity.CENTER })
+        if (!SleepStore.permissionOk(this) && android.os.Build.VERSION.SDK_INT >= 29) {
+            statusBox.addView(Ui.outlineButton(this, t("අවසරය දෙන්න", "Allow")) {
+                requestPermissions(arrayOf(android.Manifest.permission.ACTIVITY_RECOGNITION), 7)
+            }.apply { layoutParams = LinearLayout.LayoutParams(-1, dp(44)).apply { topMargin = dp(8) } })
+        }
+    }
+
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        SleepStore.register(this)
+        statusBox.postDelayed({ showStatus() }, 1500)   // Google answers after a moment
+    }
+
+    override fun onPause() {
+        LifeWidget.updateAll(this)
+        super.onPause()
+    }
 
     override fun onResume() {
         super.onResume()
         if (builtEn != L.en) { recreate(); return }
         refresh()
+        showStatus()
+        statusBox.postDelayed({ if (!isFinishing) showStatus() }, 1500)   // Google answers after a moment
     }
 
     private fun label(text: String, size: Float, color: Int, bold: Boolean = false) = TextView(this).apply {

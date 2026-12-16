@@ -106,15 +106,47 @@ object SleepStore {
         return PendingIntent.getBroadcast(c, 7, Intent(c, SleepReceiver::class.java), flags)
     }
 
+    private const val K_REG_AT = "sleep_reg_at"     // when Google last said yes
+    private const val K_REG_ERR = "sleep_reg_err"   // why it failed ("" = no error)
+    private const val K_LAST = "sleep_last_data"    // when Google last sent sleep data
+
+    fun permissionOk(c: Context): Boolean = Build.VERSION.SDK_INT < 29 ||
+        c.checkSelfPermission(Manifest.permission.ACTIVITY_RECOGNITION) == PackageManager.PERMISSION_GRANTED
+
     /** Ask Google Play services to send sleep segments. Needs "Physical activity" permission. */
     fun register(c: Context) {
-        if (Build.VERSION.SDK_INT >= 29 &&
-            c.checkSelfPermission(Manifest.permission.ACTIVITY_RECOGNITION) != PackageManager.PERMISSION_GRANTED
-        ) return
+        val p = StepStore.prefs(c)
+        if (!permissionOk(c)) { p.edit().putString(K_REG_ERR, "permission").apply(); return }
         try {
             ActivityRecognition.getClient(c)
                 .requestSleepSegmentUpdates(pending(c), SleepSegmentRequest.getDefaultSleepSegmentRequest())
-        } catch (e: Exception) {   // no Google Play services, or permission missing
+                .addOnSuccessListener { p.edit().putLong(K_REG_AT, System.currentTimeMillis()).putString(K_REG_ERR, "").apply() }
+                .addOnFailureListener { e -> p.edit().putString(K_REG_ERR, e.message ?: "error").apply() }
+        } catch (e: Exception) {   // no Google Play services
+            p.edit().putString(K_REG_ERR, e.message ?: "no Google Play services").apply()
+        }
+    }
+
+    /** Called when Google sends any sleep data. */
+    fun markData(c: Context) { StepStore.prefs(c).edit().putLong(K_LAST, System.currentTimeMillis()).apply() }
+
+    /** Short status for the Sleep screen, so the user can see whether automatic sleep works. */
+    fun status(c: Context): String {
+        val p = StepStore.prefs(c)
+        val err = p.getString(K_REG_ERR, "") ?: ""
+        val reg = p.getLong(K_REG_AT, 0L)
+        val last = p.getLong(K_LAST, 0L)
+        fun whenText(ms: Long) = dateOf(ms).toString() + " " + timeOf(ms)
+        return when {
+            err == "permission" -> L.t("❌ ස්වයංක්‍රීය නින්ද: \"Physical activity\" අවසරය දීලා නැහැ.",
+                "❌ Automatic sleep: \"Physical activity\" permission is off.")
+            err.isNotEmpty() -> L.t("❌ ස්වයංක්‍රීය නින්ද: Google services වැඩ කළේ නැහැ ($err).",
+                "❌ Automatic sleep: Google services did not work ($err).")
+            reg == 0L -> L.t("⏳ ස්වයංක්‍රීය නින්ද: Google services වෙතින් තාම පිළිතුරක් නැහැ.",
+                "⏳ Automatic sleep: no answer from Google services yet.")
+            else -> L.t("✅ ස්වයංක්‍රීය නින්ද on (${whenText(reg)} සිට).", "✅ Automatic sleep is on (since ${whenText(reg)}).") + "\n" +
+                (if (last == 0L) L.t("Google වෙතින් තාම නින්ද දත්ත ආවේ නැහැ.", "No sleep data from Google yet.")
+                else L.t("අන්තිමට දත්ත ආවේ: ${whenText(last)}", "Last data from Google: ${whenText(last)}"))
         }
     }
 }

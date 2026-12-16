@@ -148,9 +148,9 @@ class InsightsActivity : Activity() {
         // ===== 1 + 3: today =====
         val todayFood = FoodStore.totals(FoodStore.entries(this, today))
         val todaySteps = StepStore.today(this)
-        val burned = StepStore.burned(this, todaySteps)
+        val burned = StepStore.burnedOn(this, today, todaySteps)
         val rest = StepStore.bmr(this) * 1.2
-        val walk = StepStore.kcal(this, todaySteps)
+        val walk = StepStore.kcalOn(this, today, todaySteps)
         val weight = HealthStore.latestWeight(this) ?: StepStore.weightKg(this).toDouble()
         val proteinTarget = weight * 0.8   // lowest amount a healthy adult needs
         val proteinMax = weight * 2.0      // upper end usually thought safe for healthy adults
@@ -214,13 +214,14 @@ class InsightsActivity : Activity() {
         charts(today)
 
         val goal = StepStore.goal(this)
-        var stepSum = 0; var goalDays = 0; var bestSteps = 0; var bestDay: LocalDate? = null
+        var stepSum = 0; var kmSum = 0.0; var goalDays = 0; var bestSteps = 0; var bestDay: LocalDate? = null
         var foodDays = 0; var kcalSum = 0.0; var protSum = 0.0; var sugarSum = 0.0; var sugarOver = 0; var balSum = 0.0
         val topFoods = mutableMapOf<String, DoubleArray>()   // name -> [kcal, sugar]
         for (i in 0 until days) {
             val d = today.minusDays(i.toLong())
             val s = StepStore.steps(this, d)
             stepSum += s
+            kmSum += StepStore.kmOn(this, d, s)
             if (s >= goal) goalDays++
             if (s > bestSteps) { bestSteps = s; bestDay = d }
             val entries = FoodStore.entries(this, d)
@@ -229,7 +230,7 @@ class InsightsActivity : Activity() {
                 foodDays++
                 kcalSum += ft[0]; protSum += ft[1]; sugarSum += ft[4]
                 if (ft[4] > sugarLimit) sugarOver++
-                balSum += ft[0] - StepStore.burned(this, s)
+                balSum += ft[0] - StepStore.burnedOn(this, d, s)
             }
             for (e in entries) {
                 val a = topFoods.getOrPut(e.show()) { DoubleArray(2) }
@@ -243,7 +244,7 @@ class InsightsActivity : Activity() {
         if (bestDay != null) {
             row(s, L.t("🏆 හොඳම දවස", "🏆 Best day"), "${bestDay.format(DateTimeFormatter.ofPattern("MMM d", Locale.US))} · ${f(bestSteps)}", green)
         }
-        row(s, L.t("📏 මුළු දුර", "📏 Total distance"), String.format(Locale.US, "%.1f km", StepStore.km(this, stepSum)))
+        row(s, L.t("📏 මුළු දුර", "📏 Total distance"), String.format(Locale.US, "%.1f km", kmSum))
         val nights = SleepStore.nights(this, days)
         if (nights.isNotEmpty()) {
             val avgSleep = nights.sumOf { it.minutes } / nights.size
@@ -381,7 +382,7 @@ class InsightsActivity : Activity() {
             ds.reversed().forEach { d ->
                 val n = StepStore.steps(this, d)
                 row(sc, d.format(DateTimeFormatter.ofPattern("EEE, MMM d", Locale.US)),
-                    "${f(n)}  ·  " + String.format(Locale.US, "%.1f km", StepStore.km(this, n)),
+                    "${f(n)}  ·  " + String.format(Locale.US, "%.1f km", StepStore.kmOn(this, d, n)),
                     if (n >= goal) green else fg)
             }
         }
@@ -389,7 +390,7 @@ class InsightsActivity : Activity() {
 
         // calories eaten / used / target
         val eaten = ds.map { d -> FoodStore.entries(this, d).let { e -> if (e.isEmpty()) null else FoodStore.totals(e)[0].toFloat() } }
-        val used = ds.map { d -> StepStore.burned(this, StepStore.steps(this, d)).toFloat() }
+        val used = ds.map { d -> StepStore.burnedOn(this, d, StepStore.steps(this, d)).toFloat() }
         val target = (StepStore.bmr(this) * 1.2 + StepStore.kcal(this, goal)).toFloat()
         val cc = cardBox(L.t("🔥 කැලරි", "🔥 Calories"))
         legend(cc, L.t("කාපු", "Eaten") to Ui.PEACH, L.t("වියදම් වුණු", "Used") to Ui.VIOLET)
@@ -406,7 +407,7 @@ class InsightsActivity : Activity() {
         content.addView(cc)
 
         // walking kcal
-        val wk = ds.map { StepStore.kcal(this, StepStore.steps(this, it)).toFloat() }
+        val wk = ds.map { StepStore.kcalOn(this, it, StepStore.steps(this, it)).toFloat() }
         val wc = cardBox(L.t("🚶 ඇවිදීමෙන් දහනය වුණු කැලරි", "🚶 Calories burned walking"))
         chart(wc, 150).set(
             listOf(CurveChartView.Series(wk, Ui.GREEN, Color.parseColor("#4FC3A1"))),

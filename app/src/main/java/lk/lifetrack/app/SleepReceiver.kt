@@ -10,6 +10,7 @@ import java.time.LocalDate
 class SleepReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         if (!SleepSegmentEvent.hasEvents(intent)) return
+        SleepStore.markData(context)
         for (ev in SleepSegmentEvent.extractEvents(intent)) {
             if (ev.status == SleepSegmentEvent.STATUS_SUCCESSFUL) {
                 SleepStore.addSegment(context, ev.startTimeMillis, ev.endTimeMillis)

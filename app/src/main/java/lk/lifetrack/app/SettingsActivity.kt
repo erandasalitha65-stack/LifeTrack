@@ -142,7 +142,7 @@ class SettingsActivity : Activity() {
         gps.addView(Ui.outlineButton(this, L.t("පියවර දිග නැවත ඉගෙනගන්න", "Re-learn step length")) {
             AlertDialog.Builder(this)
                 .setMessage(L.t("ඉගෙනගත්ත පියවර දිග මකලා ආයෙත් උසෙන් ගණන් කරන්නද?", "Forget the learned step length and use your height again?"))
-                .setPositiveButton(L.t("ඔව්", "Yes")) { _, _ -> WalkStore.resetStride(this); showStride() }
+                .setPositiveButton(L.t("ඔව්", "Yes")) { _, _ -> WalkStore.resetStride(this); StrideStore.resetLearning(this); showStride() }
                 .setNegativeButton(L.t("නෑ", "No"), null).show()
         })
         alwaysBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
@@ -235,6 +235,28 @@ class SettingsActivity : Activity() {
         else
             L.t("📏 දැනට පියවර දිග: $cm cm (උසෙන් ගණන් කළා). මීටර් 300+ ඇවිද්දම GPS එකෙන් ඉගෙනගන්නවා.",
                 "📏 Step length now: $cm cm (from your height). Learns from GPS after a 300 m+ walk.")
+        strideText.append("\n\n" + measuredInfo())
+    }
+
+    /** What the pocket / bag step measuring has done today. */
+    private fun measuredInfo(): String {
+        val d = java.time.LocalDate.now()
+        val pk = StrideStore.pocketSteps(this, d)
+        val bg = StrideStore.bodySteps(this, d)
+        val avg = StrideStore.avgCm(this, d)
+        val learned = StrideStore.cadenceSamples(this)
+        val sb = StringBuilder()
+        sb.append(L.t("👖 පියවරෙන් පියවර මැනීම (අද):\n", "👖 Step-by-step measuring (today):\n"))
+        sb.append(L.t("• සාක්කුවේ මැනපු පියවර: ${StepStore.fmt(pk)}\n", "• Measured in pocket: ${StepStore.fmt(pk)} steps\n"))
+        sb.append(L.t("• බෑග් / අතේ මැනපු පියවර: ${StepStore.fmt(bg)}\n", "• Measured in bag / hand: ${StepStore.fmt(bg)} steps\n"))
+        if (avg != null) sb.append(L.t("• අද සාමාන්‍ය පියවර දිග: $avg cm\n", "• Today's average step: $avg cm\n"))
+        sb.append(
+            if (learned >= 300) L.t("✅ බෑග් එකේ තියෙනකොට: සාක්කුවෙන් ඉගෙනගත්ත වේගය අනුව ගණන් කරනවා.",
+                "✅ In a bag: uses the walking speed learned in your pocket.")
+            else L.t("⏳ බෑග් එකට ඉගෙනගන්නවා: ෆෝන් එක සාක්කුවේ දාගෙන පියවර 300ක් විතර ඇවිදින්න ($learned / 300).",
+                "⏳ Learning for bag use: walk about 300 steps with the phone in your pocket ($learned / 300).")
+        )
+        return sb.toString()
     }
 
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
