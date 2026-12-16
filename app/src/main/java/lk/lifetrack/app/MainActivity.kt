@@ -350,13 +350,13 @@ class MainActivity : Activity() {
             try { LocalDate.parse(it).format(DateTimeFormatter.ofPattern("d MMM", Locale.US)) } catch (e: Exception) { it }
         } ?: "—"
 
-        // food list: newest 4
+        // food list: newest first, up to 8, then a link to the rest
         foodList.removeAllViews()
         if (entries.isEmpty()) {
             foodList.addView(label(L.t("තාම කිසිම දෙයක් දාලා නැහැ.", "Nothing added yet."), 13f, sub).apply { setPadding(0, dp(12), 0, 0) })
         }
         val tints = intArrayOf(Ui.ORANGE, Ui.PEACH, Ui.GREEN, Ui.VIOLET)
-        entries.takeLast(4).reversed().forEachIndexed { i, e ->
+        entries.takeLast(8).reversed().forEachIndexed { i, e ->
             val row = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
                 setPadding(0, dp(12), 0, 0)
@@ -377,6 +377,13 @@ class MainActivity : Activity() {
             right.addView(label("kcal", 11f, sub).apply { gravity = Gravity.END })
             row.addView(right)
             foodList.addView(row)
+        }
+        if (entries.size > 8) {
+            foodList.addView(label(L.t("තව කෑම ${entries.size - 8}ක් · සියල්ල බලන්න ›", "${entries.size - 8} more · see all ›"), 13f, Ui.PEACH).apply {
+                gravity = Gravity.CENTER
+                setPadding(0, dp(14), 0, dp(4))
+                setOnClickListener { go(FoodActivity::class.java) }
+            })
         }
 
         // warnings
