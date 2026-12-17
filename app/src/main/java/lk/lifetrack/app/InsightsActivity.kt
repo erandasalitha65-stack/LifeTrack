@@ -200,14 +200,18 @@ class InsightsActivity : Activity() {
         }
         if (allKcal > 0) {
             val satLimit = burned * 0.10 / 9.0
-            val satColor = if (sat > satLimit) orange else green
+            // share of the calories eaten (WHO: under 10%); works on low-calorie days too
+            val satPct = if (knownKcal > 0) sat * 9 / knownKcal * 100 else 0.0
+            val satColor = if (satPct > 10) orange else green
             val pct = if (allKcal > 0) Math.round(knownKcal / allKcal * 100) else 0
+            val word = if (satPct > 10) L.t("↑ වැඩියි", "↑ High") else L.t("✓ සාමාන්‍යයි", "✓ Normal")
             row(t, L.t("🥥 සංතෘප්ත මේදය", "🥥 Saturated fat"),
-                if (knownKcal > 0) "${r(sat)} g   " + rangeWord(sat, 0.0, satLimit) else "—", satColor)
-            if (knownKcal > 0) bar(t, sat / satLimit, satColor)
+                if (knownKcal > 0) "${r(sat)} g = ${r(satPct)}%   $word" else "—", satColor)
+            if (knownKcal > 0) bar(t, satPct / 15.0, satColor)
+            val known = if (pct < 95) L.t("  ·  අද කෑම වලින් $pct% කට විතරයි අගය තියෙන්නේ", "  ·  value known for only $pct% of today's food") else ""
             rangeLine(t, L.t(
-                "සාමාන්‍ය පරාසය: ${r(satLimit)} g ට අඩුවෙන් (කැලරි වලින් 10%)  ·  අද කෑම වලින් $pct% කට විතරයි අගය තියෙන්නේ",
-                "Normal range: under ${r(satLimit)} g (10% of calories)  ·  value known for only $pct% of today's food"))
+                "කාපු කැලරි වලින් ${r(satPct)}%ක් සංතෘප්ත මේදයෙන්. සාමාන්‍ය පරාසය: 10% ට අඩුවෙන් (මුළු දවසටම ${r(satLimit)} g විතර)$known",
+                "${r(satPct)}% of the calories eaten came from saturated fat. Normal range: under 10% (about ${r(satLimit)} g for the whole day)$known"))
         }
         // cholesterol from food: 300 mg a day is the usual upper mark
         var chol = 0.0; var cholKnown = 0.0
