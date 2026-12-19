@@ -51,6 +51,7 @@ object DataReset {
     /** Deletes and returns how many saved records went. */
     fun run(c: Context, items: Set<Item>, range: Range): Int {
         val p = StepStore.prefs(c)
+        Backup.forgetUndo(c)   // deleted data must not stay behind in the copy kept for "undo restore"
         if (Item.ALL in items) {
             val n = p.all.size
             p.edit().clear().commit()
@@ -154,8 +155,8 @@ object DataReset {
         AlertDialog.Builder(a)
             .setTitle(L.t("ඇත්තටම මකන්නද?", "Really delete?"))
             .setMessage(list + "\n\n" + L.t(
-                "මැකුවොත් ආපහු ගන්න බැහැ. කෑම වගුව තියාගන්න ඕනේ නම් කලින් කෑම වගුවේ ⬆ Export කරලා save කරගන්න.",
-                "This cannot be undone. To keep your food table, Export it from the food table first."))
+                "මැකුවොත් ආපහු ගන්න බැහැ. කලින් සැකසුම් වල \"⬆ සියල්ල Backup කරන්න\" ඔබලා backup එකක් ගන්න.",
+                "This cannot be undone. Make a backup first: Settings > \"⬆ Back up everything\"."))
             .setNegativeButton(L.t("එපා", "No"), null)
             .setPositiveButton(L.t("ඔව්, මකන්න", "Yes, delete")) { _, _ ->
                 val n = run(a, items, range)

@@ -68,6 +68,14 @@ object StrideStore {
         if (pendN >= 40 || now - lastSave > 60_000) flush(c)
     }
 
+    /** After a restore: the numbers in memory belong to the old data. */
+    @Synchronized
+    fun forgetMemory() {
+        pendDay = null
+        pendM = 0.0; pendN = 0; pendP = 0; pendB = 0
+        model = null
+    }
+
     @Synchronized
     fun flush(c: Context) {
         lastSave = System.currentTimeMillis()

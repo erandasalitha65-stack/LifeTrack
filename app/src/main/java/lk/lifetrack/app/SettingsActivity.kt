@@ -35,6 +35,7 @@ class SettingsActivity : Activity() {
     private lateinit var gpsSwitch: Switch
     private lateinit var strideText: TextView
     private lateinit var alwaysBox: LinearLayout
+    private val backup = BackupCard(this)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -214,6 +215,10 @@ class SettingsActivity : Activity() {
         note.addView(Ui.outlineButton(this, L.t("සම්පූර්ණයෙන් කියවන්න", "Read in full")) { Notice.show(this, false) })
         col.addView(note)
 
+        // everything in one file
+        col.addView(section(L.t("දත්ත ආරක්ෂා කරන්න (Backup)", "Keep your data safe (Backup)")))
+        col.addView(backup.view())
+
         // clear data, like clearing browsing history
         col.addView(section(L.t("දත්ත මකන්න (Reset)", "Clear data (Reset)")))
         val clr = Ui.card(this)
@@ -226,6 +231,12 @@ class SettingsActivity : Activity() {
         col.addView(View(this), LinearLayout.LayoutParams(-1, dp(22)))
         col.addView(Ui.gradButton(this, L.t("සුරකින්න", "Save")) { save() })
         return root
+    }
+
+    @Deprecated("Deprecated in Java")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        backup.onResult(requestCode, resultCode == RESULT_OK, data?.data)
     }
 
     private fun showStride() {
