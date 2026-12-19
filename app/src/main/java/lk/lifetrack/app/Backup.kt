@@ -23,10 +23,11 @@ import java.time.temporal.ChronoUnit
  * All LifeTrack data is in one SharedPreferences file, so a backup is a copy of its values.
  */
 object Backup {
+    private const val KEY_LAST = "backup_last"
+
     /** Belongs to this phone's step sensor or this moment: never copied from another phone. */
     private val LOCAL = setOf("last_raw", "last_elapsed", "live_today", "live_date", "sensor_missing",
         "sleep_pending_start", KEY_LAST)
-    private const val KEY_LAST = "backup_last"
 
     private fun undoFile(c: Context) = File(c.filesDir, "before-restore.bin")
     fun canUndo(c: Context) = undoFile(c).exists()
