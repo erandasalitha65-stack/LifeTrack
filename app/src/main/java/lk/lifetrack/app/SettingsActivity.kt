@@ -192,6 +192,30 @@ class SettingsActivity : Activity() {
         sc.addView(rg)
         col.addView(sc)
 
+        // oil used where the food is cooked
+        col.addView(section(L.t("කරි වල තෙල්", "Oil in curries")))
+        val oc = Ui.card(this)
+        oc.addView(Ui.text(this, L.t(
+            "කෑම හදන තැන තෙල් දාන විදිහ තෝරන්න. එතකොට සාමාන්‍ය කරි වල කැලරි සහ මේදය ඒ අනුව වැඩි වෙනවා. බත්, බැදපු කෑම, පැකට් කෑම වෙනස් වෙන්නේ නැහැ. බලපාන්නේ මින් පස්සේ දාන කෑම වලට විතරයි. මේක ඇස්තමේන්තුවක් පමණි.",
+            "Choose how the place that cooks your food uses oil. Calories and fat of plain curries go up to match. Rice, fried food and packets stay the same. Only food added from now on changes. An estimate only."),
+            12f, Ui.SUB).apply { setPadding(0, 0, 0, dp(6)) })
+        val og = android.widget.RadioGroup(this)
+        listOf(L.t("අඩුයි (කෑම වගුවේ තියෙන විදිහටම)", "Little (as in the food table)"),
+            L.t("තෙම්පරාදු කරලා (100g ට තෙල් 4.5g දක්වා වැඩියෙන්)", "Tempered in oil (up to 4.5 g more per 100 g)"),
+            L.t("තෙල් පාවෙනවා පේනවා (100g ට 8g දක්වා වැඩියෙන්)", "Oil floats on top (up to 8 g more per 100 g)")
+        ).forEachIndexed { i, name ->
+            og.addView(android.widget.RadioButton(this).apply {
+                id = 2100 + i
+                text = name
+                setTextColor(Ui.FG)
+                buttonTintList = android.content.res.ColorStateList.valueOf(Ui.PEACH)
+            })
+        }
+        og.check(2100 + Oil.level.coerceIn(0, 2))
+        og.setOnCheckedChangeListener { _, id -> if (id in 2100..2102) Oil.set(this, id - 2100) }
+        oc.addView(og)
+        col.addView(oc)
+
         // medical reports side by side with the food diary
         col.addView(section(L.t("වෛද්‍ය වාර්තා සහ කෑම", "Medical reports and food")))
         val lk = Ui.card(this)

@@ -101,6 +101,10 @@ object FoodStore {
         val saltF: Double = Double.NaN
     ) {
         fun show(): String = if (L.en && nameEn.isNotEmpty()) nameEn else name
+
+        /** The same food eaten another time. */
+        fun again(q: Double, at: String) = Entry(name, kcal, protein, carbs, fat, sugar, q, per100, unit, at, -1L,
+            extras, nameEn, piece, pieceName, saltF)
     }
 
     /** A packet the user has at home: which food, full size and what is left. */
@@ -203,7 +207,10 @@ object FoodStore {
 
     fun entries(c: Context, d: LocalDate): MutableList<Entry> {
         val js = StepStore.prefs(c).getString(dayKey(d), null) ?: return mutableListOf()
-        val arr = JSONArray(js)
+        return entriesFrom(JSONArray(js))
+    }
+
+    fun entriesFrom(arr: JSONArray): MutableList<Entry> {
         val out = mutableListOf<Entry>()
         for (i in 0 until arr.length()) {
             val o = arr.getJSONObject(i)
@@ -222,6 +229,10 @@ object FoodStore {
     }
 
     fun saveEntries(c: Context, d: LocalDate, list: List<Entry>) {
+        StepStore.prefs(c).edit().putString(dayKey(d), entriesTo(list).toString()).apply()
+    }
+
+    fun entriesTo(list: List<Entry>): JSONArray {
         val arr = JSONArray()
         for (e in list) {
             val o = JSONObject().put("n", e.name).put("k", e.kcal).put("p", e.protein).put("c", e.carbs)
@@ -235,7 +246,7 @@ object FoodStore {
             if (!e.saltF.isNaN()) o.put("sf", e.saltF)
             arr.put(o)
         }
-        StepStore.prefs(c).edit().putString(dayKey(d), arr.toString()).apply()
+        return arr
     }
 
     /** "බිත්තර / eggs" -> the word for the current language. Empty -> pieces. */
@@ -260,10 +271,14 @@ object FoodStore {
     /** Add an amount in grams / ml of a food (per100), or servings for old per-serving foods. */
     fun add(c: Context, d: LocalDate, f: Food, qty: Double, packId: Long = -1L) {
         val list = entries(c, d)
-        list += Entry(f.name, f.kcal, f.protein, f.carbs, f.fat, f.sugar, qty, f.per100, f.unit, nowTime(), packId, f.extras, f.nameEn,
-            f.piece, f.pieceName, f.saltF)
+        list += entryOf(f, qty, nowTime(), packId)
         saveEntries(c, d, list)
     }
+
+    /** What is written in the diary for a food, with the mess's cooking oil (Settings) counted in. */
+    fun entryOf(f: Food, qty: Double, time: String, packId: Long = -1L) =
+        Entry(f.name, Oil.kcal(f), f.protein, f.carbs, Oil.fat(f), f.sugar, qty, f.per100, f.unit, time, packId, f.extras, f.nameEn,
+            f.piece, f.pieceName, f.saltF)
 
     // ---------- favourites: one tap adds the food with its usual amount ----------
 

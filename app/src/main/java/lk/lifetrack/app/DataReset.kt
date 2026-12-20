@@ -21,7 +21,7 @@ object DataReset {
 
     enum class Item(val si: String, val en: String) {
         EATEN("කාපු කෑම සටහන්", "Food eaten (diary)"),
-        FOODS("කෑම ලැයිස්තුව (කෑම වගුවේ ඔයා දාපු / import කරපු කෑම)", "Food list (foods you typed or imported)"),
+        FOODS("කෑම ලැයිස්තුව (කෑම වගුවේ ඔයා දාපු / import කරපු කෑම) සහ 🍱 වේල්", "Food list (foods you typed or imported) and 🍱 meals"),
         PACKAGED("📦 පැකට් ලේබල් photo වලින් ගත්ත කෑම සහ පැකට් (ආයෙත් ගන්න බැහැ)", "📦 Foods read from packet label photos, and packets (cannot be got back)"),
         STEPS("පියවර ඉතිහාසය", "Step history"),
         WALKS("GPS ඇවිදීම්", "GPS walks"),
@@ -71,6 +71,7 @@ object DataReset {
             e.remove(k); n++
         }
         if (Item.REPORTS in items && p.contains("reports_json")) { e.remove("reports_json"); n++ }
+        if (Item.FOODS in items && p.contains(Meals.KEY)) { e.remove(Meals.KEY); n++ }
         e.commit()
 
         // food list: typed / imported foods and label-photo foods are ticked apart,

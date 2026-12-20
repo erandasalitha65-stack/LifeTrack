@@ -43,6 +43,8 @@ class FoodActivity : Activity() {
 
     private lateinit var dateText: TextView
     private lateinit var kcalText: TextView
+    private lateinit var rangeText: TextView
+    private lateinit var mealBox: LinearLayout
     private lateinit var macroTexts: Array<TextView>
     private lateinit var listBox: LinearLayout
     private lateinit var packsCard: LinearLayout
@@ -185,6 +187,8 @@ class FoodActivity : Activity() {
         totals.addView(label(t("කාපු කැලරි", "Calories eaten"), 13f, soft).apply { gravity = Gravity.CENTER })
         kcalText = label("0 kcal", 36f, Color.WHITE, true).apply { gravity = Gravity.CENTER }
         totals.addView(kcalText)
+        rangeText = label("", 13f, soft).apply { gravity = Gravity.CENTER }
+        totals.addView(rangeText)
         val macroRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             layoutParams = LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(10) }
@@ -207,6 +211,18 @@ class FoodActivity : Activity() {
             setOnClickListener { allNutrientsDialog() }
         })
         root.addView(totals)
+
+        // whole meals with one tap
+        val mealCard = cardBox()
+        val mh = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
+        mh.addView(label(t("🍱 එක ඔබීමෙන් වේලක්", "🍱 A meal in one tap"), 16f, fg, true).apply { layoutParams = LinearLayout.LayoutParams(0, -2, 1f) })
+        mh.addView(label(t("+ වේලක් හදන්න", "+ Make one"), 13f, accent, true).apply {
+            setPadding(dp(8), dp(6), 0, dp(6)); setOnClickListener { makeMeal(FoodStore.entries(this@FoodActivity, day)) }
+        })
+        mealCard.addView(mh)
+        mealBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        mealCard.addView(mealBox)
+        root.addView(mealCard)
 
         // favourites
         val favCard = cardBox()
@@ -269,7 +285,13 @@ class FoodActivity : Activity() {
         kcalText.text = "${num(Math.round(tt[0]).toDouble())} kcal"
         for (i in 0 until 4) macroTexts[i].text = "${Math.round(tt[i + 1])} g"
 
+        rangeText.visibility = if (list.isEmpty()) View.GONE else View.VISIBLE
+        val (from, to) = Oil.range(list)
+        rangeText.text = t("ඇත්ත ගණන දළ වශයෙන් ${num(from.toDouble())} – ${num(to.toDouble())} අතර",
+            "Really about ${num(from.toDouble())} – ${num(to.toDouble())}")
+
         showPacks()
+        showMeals(list)
         showFavs()
 
         listBox.removeAllViews()
@@ -509,10 +531,132 @@ class FoodActivity : Activity() {
             .show()
     }
 
+    // ---------- whole meals ----------
+
+    /** The last meal added with one tap, so it can be taken back: day, its foods, and the list size after it. */
+    private var lastMeal: Triple<LocalDate, Int, Int>? = null
+
+    private fun showMeals(today: List<FoodStore.Entry>) {
+        mealBox.removeAllViews()
+        lastMeal?.let { (d, count, size) ->
+            if (d != day || today.size != size) { lastMeal = null; return@let }
+            mealBox.addView(label(t("✓ කෑම $count ක් එකතු කළා   ·   ↩ අවලංගු කරන්න", "✓ Added $count foods   ·   ↩ Undo"), 14f, accent, true).apply {
+                setPadding(0, dp(12), 0, dp(6))
+                setOnClickListener {
+                    FoodStore.saveEntries(this@FoodActivity, day, FoodStore.entries(this@FoodActivity, day).dropLast(count))
+                    lastMeal = null
+                    refresh()
+                }
+            })
+        }
+        val saved = Meals.saved(this)
+        for (m in saved) mealBox.addView(mealRow("🍱 " + m.name, m, true))
+
+        // the same time of day on the last days, until something is added for this time today
+        val part = Meals.part(java.time.LocalTime.now().hour)
+        val eaten = today.any { e -> e.time.substringBefore(':').toIntOrNull()?.let { Meals.part(it) } == part }
+        val recent = if (day == LocalDate.now() && !eaten) Meals.recent(this, day, part) else emptyList()
+        val word = arrayOf(t("උදේ", "morning"), t("දවල්", "midday"), t("රෑ", "evening"))[part]
+        for ((d, m) in recent) {
+            val ago = java.time.temporal.ChronoUnit.DAYS.between(d, day)
+            mealBox.addView(mealRow("🕘 " + (if (ago == 1L) t("ඊයේ $word", "Yesterday $word") else t("දවස් ${ago}කට කලින් $word", "$ago days ago, $word")), m, false))
+        }
+        if (saved.isEmpty() && recent.isEmpty()) mealBox.addView(label(t(
+            "වේලක් එක පාරක් ලියන්න. ඊළඟ දවසේ ඒ වෙලාවටම ඒක මෙතන පේනවා, එක ඔබීමෙන් ඔක්කොම වැටෙනවා. නිතර කන වේලක් නම් \"+ වේලක් හදන්න\" ඔබන්න.",
+            "Write a meal once. At the same time the next day it shows up here, and one tap adds all of it. For a usual meal, tap \"+ Make one\"."),
+            13f, sub).apply { setPadding(0, dp(8), 0, 0) })
+        else mealBox.addView(label(t("ඔබාගෙන ඉඳලා: අඩුවෙන් / වැඩියෙන් දාන්න, තියාගන්න, මකන්න.", "Long-press: less or more, save, delete."), 11f, sub).apply { setPadding(0, dp(8), 0, 0) })
+    }
+
+    private fun mealRow(title: String, m: Meals.Meal, isSaved: Boolean) = LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL
+        background = GradientDrawable().apply { setColor(Ui.CARD2); cornerRadius = dp(14).toFloat() }
+        setPadding(dp(14), dp(10), dp(14), dp(10))
+        layoutParams = LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) }
+        val top = LinearLayout(this@FoodActivity)
+        top.addView(label(title, 15f, fg, true).apply { layoutParams = LinearLayout.LayoutParams(0, -2, 1f) })
+        top.addView(label("≈ ${Math.round(m.kcal)} kcal", 13f, orange, true))
+        addView(top)
+        addView(label(m.items.joinToString(", ") { "${it.show()} ${amountText(it).substringBefore("  ·")}" }, 12f, sub).apply {
+            maxLines = 3; ellipsize = android.text.TextUtils.TruncateAt.END; setPadding(0, dp(3), 0, 0)
+        })
+        setOnClickListener { eatMeal(m, 1.0) }
+        setOnLongClickListener { mealOptions(m, isSaved); true }
+    }
+
+    private fun eatMeal(m: Meals.Meal, size: Double) {
+        Meals.add(this, day, m, size)
+        lastMeal = Triple(day, m.items.size, FoodStore.entries(this, day).size)
+        refresh()
+    }
+
+    private fun mealOptions(m: Meals.Meal, isSaved: Boolean) {
+        AlertDialog.Builder(this)
+            .setTitle(if (isSaved) m.name else t("මේ වේල", "This meal"))
+            .setItems(arrayOf(
+                t("අඩුවෙන් කෑවා (¾)", "Ate less (¾)"),
+                t("වැඩියෙන් කෑවා (1¼)", "Ate more (1¼)"),
+                if (isSaved) t("නම / කෑම වෙනස් කරන්න", "Change name / foods") else t("🍱 නමක් දාලා තියාගන්න", "🍱 Save with a name")
+            ) + (if (isSaved) arrayOf(t("මේ වේල මකන්න", "Delete this meal")) else emptyArray())) { _, w ->
+                when (w) {
+                    0 -> eatMeal(m, 0.75)
+                    1 -> eatMeal(m, 1.25)
+                    2 -> makeMeal(m.items, if (isSaved) m.name else "")
+                    else -> { Meals.delete(this, m.name); refresh() }
+                }
+            }
+            .setNegativeButton(t("අවලංගු", "Cancel"), null)
+            .show()
+    }
+
+    /** Tick the foods that belong together and give the meal a name. */
+    private fun makeMeal(from: List<FoodStore.Entry>, oldName: String = "") {
+        if (from.isEmpty()) {
+            info(t("මුලින් වේලක කෑම ටික සාමාන්‍ය විදිහට එකතු කරන්න. ඊට පස්සේ මේක ඔබලා ඒ ටික වේලක් විදිහට තියාගන්න.",
+                "First add the foods of a meal the normal way. Then tap this to keep them together as a meal."))
+            return
+        }
+        val nameE = EditText(this).apply { setTextColor(fg); setSingleLine(); setText(oldName); hint = t("උදා: වැඩ තැන දවල් කෑම", "e.g. Work lunch") }
+        val part = Meals.part(java.time.LocalTime.now().hour)
+        // for a new meal, tick what was eaten in this part of the day
+        val same = from.map { e -> e.time.substringBefore(':').toIntOrNull()?.let { Meals.part(it) } == part }
+        val all = oldName.isNotEmpty() || same.none { it }
+        val checks = from.mapIndexed { i, e ->
+            CheckBox(this).apply {
+                text = "${e.show()}  ·  ${amountText(e)}"; setTextColor(fg); isChecked = all || same[i]
+            }
+        }
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL; setPadding(dp(22), dp(8), dp(22), 0)
+            addView(label(t("වේලේ නම", "Meal name"), 12f, sub)); addView(nameE)
+            addView(label(t("වේලට අයිති කෑම", "Foods in this meal"), 12f, sub).apply { setPadding(0, dp(10), 0, 0) })
+            checks.forEach { addView(it) }
+        }
+        val dlg = AlertDialog.Builder(this)
+            .setTitle(t("🍱 වේලක්", "🍱 Meal"))
+            .setView(ScrollView(this).apply { addView(box) })
+            .setPositiveButton("Save", null)
+            .setNegativeButton(t("අවලංගු", "Cancel"), null)
+            .create()
+        dlg.setOnShowListener {
+            dlg.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                val name = nameE.text.toString().trim()
+                val items = from.filterIndexed { i, _ -> checks[i].isChecked }
+                if (name.isEmpty()) { nameE.error = t("නමක් දාන්න", "Enter a name"); return@setOnClickListener }
+                if (items.isEmpty()) { nameE.error = t("කෑමක්වත් තෝරන්න", "Tick at least one food"); return@setOnClickListener }
+                if (oldName.isNotEmpty() && oldName != name) Meals.delete(this, oldName)
+                Meals.save(this, Meals.Meal(name, items))
+                dlg.dismiss()
+                refresh()
+            }
+        }
+        dlg.show()
+    }
+
     // ---------- favourites ----------
 
     private fun favText(f: FoodStore.Food, amount: Double): String =
-        if (f.per100) "${num(amount)} ${f.unit}  ·  ${Math.round(f.kcal * amount / 100)} kcal"
+        if (f.per100) "${num(amount)} ${f.unit}  ·  ${Math.round(Oil.kcal(f) * amount / 100)} kcal"
         else "× ${num(amount)}  ·  ${Math.round(f.kcal * amount)} kcal"
 
     private fun showFavs() {
@@ -650,7 +794,7 @@ class FoodActivity : Activity() {
                 setPadding(0, dp(6), 0, dp(10)); setOnClickListener { list("") }
             })
             holder.addView(label(f.show(), 18f, fg, true))
-            holder.addView(label((if (per) "100${f.unit} = ${Math.round(f.kcal)} kcal" else "1 = ${Math.round(f.kcal)} kcal") +
+            holder.addView(label((if (per) "100${f.unit} = ${Math.round(Oil.kcal(f))} kcal" else "1 = ${Math.round(f.kcal)} kcal") +
                 (if (f.gi.isNaN()) "" else "  ·  GI ${Math.round(f.gi)} " + giWord(f.gi)), 12f, sub))
 
             // countable foods (egg, biscuit, bun ...): type how many, the app works out the grams
@@ -669,7 +813,7 @@ class FoodActivity : Activity() {
                 val a = amountNow()
                 val q = if (per) a / 100.0 else a
                 live.text = if (a > 0) (if (byCount) "= ${num(r1(a))} ${f.unit}   ·   " else "") +
-                    "≈ ${Math.round(f.kcal * q)} kcal   ·   ${t("ප්‍රෝටීන්", "Protein")} ${Math.round(f.protein * q)}g   ·   ${t("සීනි", "Sugar")} ${Math.round(f.sugar * q)}g" +
+                    "≈ ${Math.round((if (per) Oil.kcal(f) else f.kcal) * q)} kcal   ·   ${t("ප්‍රෝටීන්", "Protein")} ${Math.round(f.protein * q)}g   ·   ${t("සීනි", "Sugar")} ${Math.round(f.sugar * q)}g" +
                     (if (f.fibre > 0) "   ·   ${t("තන්තු", "Fibre")} ${Math.round(f.fibre * q)}g" else "") else ""
             }
             fun setAmount(grams: Double) {
